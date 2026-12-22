@@ -452,6 +452,10 @@ const CONTRALATERAL_COMPENSATION_RE =
 const INCIDENTAL_BILATERAL_RE =
   /\b(?:(?:with\s+)?(?:bilateral|B\/L)\s+(?:upper\s+extremit(?:y|ies)|\bUE\b|arm|hand|grip)\s+(?:support|assist|use|push|weight[\s-]?bearing|on\s+(?:rolling\s+)?walker|on\s+(?:walker|cane|crutches|rails?))|(?:bilateral|B\/L)\s+(?:(?:calf|thigh|knee|ankle|limb|extremity)\s+)?(?:girth|circumference|pulses?|dorsalis\s+pedis|capillary\s+refill|sensation|reflexes?|dtrs?|mmt|strength|screen(?:ing)?|comparison)|(?:bilateral|B\/L)\s+(?:hip\s+hinge|squats?|mini[\s-]?squats?|bridges?|bridging|heel\s+raises?|calf\s+raises?|stance|weight[\s-]?bearing|support|upper\s+extremity\s+support|arm\s+support|hand\s+support)|with\s+(?:bilateral|B\/L)\s+(?:upper\s+extremity|\bUE\b|hand|arm))\b/gi;
 
+// Mask cardiac pain radiation ("radiating down the left arm") so ACS symptoms never trigger a bogus orthopedic SIDE_MISMATCH
+const CARDIAC_RADIATION_RE =
+  /\bradiat(?:ing|es|ed)\s+(?:down|to|into)\s+(?:the\s+)?(?:left|right|Lt\.?|Rt\.?|(?<![0-9])L\.?(?!\d)|(?<![0-9])R\.?(?!\d))\s+(?:arm|shoulder|jaw|neck)\b/gi;
+
 function stripContralateralAndNoiseForLaterality(text) {
   let s = String(text ?? '');
   s = maskWithSpaces(s, CEREBRAL_LESION_RE_1);
@@ -461,6 +465,7 @@ function stripContralateralAndNoiseForLaterality(text) {
   s = maskWithSpaces(s, CONTRALATERAL_ADJ_RE);
   s = maskWithSpaces(s, CONTRALATERAL_COMPENSATION_RE);
   s = maskWithSpaces(s, INCIDENTAL_BILATERAL_RE);
+  s = maskWithSpaces(s, CARDIAC_RADIATION_RE);
   return s;
 }
 
@@ -564,8 +569,10 @@ const POSTERIOR_THA_POSTURE_RE =
   /\b(?:deep\s+(?:hip\s+flexion(?:\s+stretch)?|squats?)|low\s+(?:chair|stool|toilet|sofa|couch)(?:\s+(?:transfer|sit[\s-]to[\s-]stand|seat(?:ing)?))?|1[0-6][\s-]?(?:inch|in\.?|")\s+(?:mat(?:\s+table)?|chair|stool|seat|bench)|knees?\s+(?:higher\s+than|above)\s+(?:the\s+)?hips?|cross(?:ing|ed)?\s+(?:the\s+)?(?:legs?|ankles?)|adduct(?:ion|ed|ing)?\s+(?:past|across|beyond)\s+(?:the\s+)?midline|hip\s+(?:internal\s+rotation|\bIR\b)|internal(?:ly)?\s+rotat(?:e|ed|ing|ion)\s+(?:the\s+)?hip|figure[\s-]?4(?:\s+(?:stretch|piriformis|position))?|knee[\s-]?to[\s-]?chest|putt(?:ing|s)?\s+on\s+(?:socks?|shoes?)\s+(?:independently|without)|tying\s+shoes?\s+without|bend(?:ing)?\s+(?:down\s+)?(?:to|past|toward)\s+(?:the\s+)?(?:floor|toes|shoes|feet))\b/gi;
 
 const HIP_FLEX_DEG_PATTERNS = [
-  /\bhip\s+flex(?:ion|ed|ing)?[^.,;\n]{0,36}?(?:to|at|of|>|≥|>=|past|over|above|beyond)?\s*(\d{2,3})\s*(?:°|deg(?:rees?)?\b)/gi,
-  /\b(\d{2,3})\s*(?:°|deg(?:rees?)?\b)\s+(?:of\s+)?(?:seated\s+|deep\s+)?hip\s+flex(?:ion)?\b/gi,
+  /\bhip\s+(?:(?:active|passive|AROM|PROM|AAROM|ROM)\s+)?flex(?:ion|ed|ing)?[^.,;\n]{0,36}?(?:to|at|of|>|≥|>=|past|over|above|beyond|is|was|-)?\s*(\d{2,3})\s*(?:°|deg(?:rees?)?\b)/gi,
+  /\b(\d{2,3})\s*(?:°|deg(?:rees?)?\b)\s+(?:of\s+)?(?:(?:seated|deep|active|passive|AROM|PROM|AAROM|ROM|left|right|Lt\.?|Rt\.?|L\.?|R\.?|LLE|RLE)\s+){0,3}hip\s+flex(?:ion)?\b/gi,
+  /\b(\d{2,3})\s*(?:°|deg(?:rees?)?\b)\s+(?:of\s+)?(?:(?:seated|deep|active|passive)\s+)?flex(?:ion)?\s+(?:(?:at|in|of)\s+(?:the\s+)?)?(?:(?:left|right|Lt\.?|Rt\.?|L\.?|R\.?)\s+)?hip\b/gi,
+  /\bhip\s+(?:(?:active|passive|AROM|PROM|AAROM|ROM)\s+)?(\d{2,3})\s*(?:°|deg(?:rees?)?\b)\s+(?:of\s+)?flex(?:ion)?\b/gi,
 ];
 const HIP_FLEX_ABOVE_90_RE = /\bhip\s+flex(?:ion|ed|ing)?\s+(?:past|over|above|beyond|>|≥|>=)\s*90\b/gi;
 const MULTIPLANE_FLEX_RE =
@@ -672,7 +679,70 @@ function findPosteriorThaViolation(clauses, pocSide, extraction) {
 }
 
 const ANTERIOR_THA_VIOLATION_RE =
-  /\b(?:prone\s+press[\s-]?ups?|prone\s+(?:(?:hip|leg|active|passive|terminal|lying)\s+){0,2}(?:hyper)?ext(?:ension)?(?:\s+(?:stretch(?:ing|es)?|exercises?))?|hip\s+flexor\s+stretch(?:ing|es)?(?:\s+into\s+extension)?|thomas\s+stretch|bridg(?:e|ing)\s+(?:with\s+)?(?:full\s+|high\s+)?hip\s+extension|high\s+bridg(?:e|ing)|(?:[1-9]\d?\s*(?:°|deg(?:rees?)?)\s+(?:of\s+)?)hip\s+(?:hyper)?ext(?:ension)?|hip\s+(?:hyper)?ext(?:ension)?(?:\s+(?:stretch(?:ing|es)?|exercises?|past\s+neutral|to\s+[1-9]\d?\s*(?:°|deg(?:rees?)?))|\s*(?:[:=]|to|at)?\s*[1-9]\d?\s*(?:°|deg(?:rees?)?))|(?:forceful|active|resisted|end[\s-]?range|hip)\s+(?:external\s+rotation|\bER\b)|external(?:ly)?\s+rotat(?:e|ed|ing|ion)\s+(?:the\s+)?hip)\b/gi;
+  /\b(?:prone\s+press[\s-]?ups?|prone\s+(?:(?:hip|leg|active|passive|terminal|lying)\s+){0,2}(?:hyper)?ext(?:ension)?(?:\s+(?:stretch(?:ing|es)?|exercises?))?|hip\s+flexor\s+stretch(?:ing|es)?(?:\s+into\s+extension)?|thomas\s+stretch|bridg(?:e|ing)\s+(?:with\s+)?(?:full\s+|high\s+)?hip\s+extension|high\s+bridg(?:e|ing)|(?:[1-9]\d?\s*(?:°|deg(?:rees?)?)\s+(?:of\s+)?(?:(?:left|right|Lt\.?|Rt\.?|L\.?|R\.?)\s+)?)hip\s+(?:hyper)?ext(?:ension)?|hip\s+(?:(?:active|passive|AROM|PROM|ROM)\s+)?[1-9]\d?\s*(?:°|deg(?:rees?)?)\s+(?:of\s+)?(?:hyper)?ext(?:ension)?|hip\s+(?:hyper)?ext(?:ension)?(?:\s+(?:stretch(?:ing|es)?|exercises?|past\s+neutral|to\s+[1-9]\d?\s*(?:°|deg(?:rees?)?))|\s*(?:[:=]|is|was|to|at)?\s*[1-9]\d?\s*(?:°|deg(?:rees?)?))|(?:forceful|active|resisted|end[\s-]?range|hip)\s+(?:external\s+rotation|\bER\b)|external(?:ly)?\s+rotat(?:e|ed|ing|ion)\s+(?:the\s+)?hip)\b/gi;
+
+// Narrow check for Decision A3 (THA_APPROACH_UNSPECIFIED_CHECK): operative-side hip flexion > 90° OR hip hyperextension > 0°
+const HIP_HYPEREXT_ONLY_RE =
+  /\b(?:prone\s+(?:(?:hip|leg|active|passive|terminal|lying)\s+){0,2}(?:hyper)?ext(?:ension)?|hip\s+hyperext(?:ension)?|(?:[1-9]\d?\s*(?:°|deg(?:rees?)?)\s+(?:of\s+)?(?:(?:left|right|Lt\.?|Rt\.?|L\.?|R\.?)\s+)?)hip\s+(?:hyper)?ext(?:ension)?|hip\s+(?:(?:active|passive|AROM|PROM|ROM)\s+)?[1-9]\d?\s*(?:°|deg(?:rees?)?)\s+(?:of\s+)?(?:hyper)?ext(?:ension)?|hip\s+(?:hyper)?ext(?:ension)?\s*(?:[:=]|is|was|to|at|past\s+neutral)?\s*[1-9]\d?\s*(?:°|deg(?:rees?)?)|hip\s+(?:hyper)?ext(?:ension)?\s+past\s+neutral)\b/gi;
+
+function findHipFlexionOver90OrHyperext(clauses, pocSide, extraction) {
+  // 1. Check structured ROM for hip flexion > 90 or hip extension/hyperextension > 0
+  for (const r of getRomEntries(extraction)) {
+    if (!r || typeof r.joint !== 'string' || typeof r.degrees !== 'number') continue;
+    const isHipFlex = /hip.*flex|flex.*hip/i.test(r.joint) && r.degrees > 90 && r.degrees <= 180;
+    const isHipExt = /hip.*(?:hyper)?ext|(?:hyper)?ext.*hip/i.test(r.joint) && r.degrees > 0 && r.degrees <= 60;
+    if (!isHipFlex && !isHipExt) continue;
+
+    const romSide =
+      normalizeSide(r.side) !== 'unclear'
+        ? normalizeSide(r.side)
+        : extractExplicitLimbSideFromSpan(`${r.joint} ${r.source_quote || ''}`);
+    if ((pocSide === 'L' || pocSide === 'R') && romSide && romSide !== pocSide) continue;
+    if (r.source_quote && isQuoteInHistoricalOrContralateralOnly(r.source_quote, clauses)) continue;
+    return (r.source_quote || `${r.joint} ${r.degrees}°`).trim();
+  }
+
+  // 2. Scan active clauses for explicit hip flexion > 90 deg or hip hyperextension > 0 deg
+  const checkTexts = [];
+  for (const c of clauses) {
+    if (c.section === 'pmh' || c.temporality === 'historical') continue;
+    if (c.experiencer !== 'patient_involved') continue;
+    checkTexts.push(c.text);
+  }
+  for (const rawClause of checkTexts) {
+    const clause = stripContralateralAndNoiseForLaterality(rawClause);
+    for (const re of HIP_FLEX_DEG_PATTERNS) {
+      re.lastIndex = 0;
+      let m;
+      while ((m = re.exec(clause)) !== null) {
+        const deg = Number(m[1]);
+        if (deg > 90 && deg <= 180) {
+          if (isNegatedOrEducatedInClause(clause, m.index, m[0].length)) continue;
+          const localSlice = clause.slice(Math.max(0, m.index - 18), m.index + m[0].length);
+          if (!isOperativeSideCompatible(localSlice, clause, pocSide)) continue;
+          return rawClause.slice(m.index, m.index + m[0].length).trim();
+        }
+      }
+    }
+    HIP_FLEX_ABOVE_90_RE.lastIndex = 0;
+    let fm;
+    while ((fm = HIP_FLEX_ABOVE_90_RE.exec(clause)) !== null) {
+      if (isNegatedOrEducatedInClause(clause, fm.index, fm[0].length)) continue;
+      const localSlice = clause.slice(Math.max(0, fm.index - 18), fm.index + fm[0].length);
+      if (!isOperativeSideCompatible(localSlice, clause, pocSide)) continue;
+      return rawClause.slice(fm.index, fm.index + fm[0].length).trim();
+    }
+    HIP_HYPEREXT_ONLY_RE.lastIndex = 0;
+    let hm;
+    while ((hm = HIP_HYPEREXT_ONLY_RE.exec(clause)) !== null) {
+      if (isNegatedOrEducatedInClause(clause, hm.index, hm[0].length)) continue;
+      const localSlice = clause.slice(Math.max(0, hm.index - 18), hm.index + hm[0].length);
+      if (!isOperativeSideCompatible(localSlice, clause, pocSide)) continue;
+      return rawClause.slice(hm.index, hm.index + hm[0].length).trim();
+    }
+  }
+  return null;
+}
 
 const ANTEROLATERAL_EXTRA_VIOLATION_RE =
   /\b(?:resisted\s+(?:hip\s+)?abduction|sidelying\s+(?:resisted\s+)?hip\s+abduction|banded\s+hip\s+abduction|active\s+hip\s+abduction\s+against\s+resistance)\b/gi;
@@ -756,11 +826,13 @@ function hasAffirmedCurrentNoteMatch(clauses, re) {
 const PRECAUTION_PACKS = Object.freeze([
   {
     key: 'posterior_tha_precautions',
+    label: 'Posterior THA',
     findingId: 'THA_POSTERIOR_PRECAUTION',
     title: 'Posterior THA Precaution Violation',
-    tokenRe: /posterior.*(?:tha|hip)|hip.*posterior|posterior[\s_-]+precaution/i,
+    tokenRe:
+      /posterior.*(?:tha|hip)|hip.*posterior|posterior[\s_-]+precaution|no\s+hip\s+flexion\s*(?:>|past|over)\s*90|hip\s+flexion\s*(?:<=|≤|<)\s*90/i,
     noteRe:
-      /\b(?:posterior\s+(?:approach\s+)?(?:tha|thr|total\s+hip|hip\s+(?:arthroplasty|replacement|precautions?))|(?:tha|thr|total\s+hip)\s+(?:via\s+)?posterior(?:\s+approach)?|posterior\s+(?:hip\s+)?precautions?)\b/i,
+      /\b(?:posterior(?:\s+approach)?\s+(?:tha|thr|total\s+hip(?:\s+(?:arthroplasty|replacement))?|hip\s+(?:arthroplasty|replacement|precautions?))|(?:tha|thr|total\s+hip(?:\s+(?:arthroplasty|replacement))?|hip\s+(?:arthroplasty|replacement))\s*(?:[,(-]\s*|\s+via\s+|\s+)(?:(?:right|left|r|l)\s+)?posterior(?:\s+approach)?|posterior\s+hip\s+precautions?)\b/i,
     getCitations: () => ['AAOS-THA-POST'],
     check: (clauses, pocSide, extraction) => findPosteriorThaViolation(clauses, pocSide, extraction),
     detail: (span) =>
@@ -768,12 +840,13 @@ const PRECAUTION_PACKS = Object.freeze([
   },
   {
     key: 'anterior_tha_precautions',
+    label: 'Anterior THA',
     findingId: 'THA_ANTERIOR_PRECAUTION',
     title: 'Anterior / Anterolateral THA Precaution Violation',
     tokenRe:
-      /(?:anterior|anterolateral).*(?:tha|hip)|hip.*(?:anterior|anterolateral)|\bdaa\b.*(?:tha|hip|precaution)|direct[\s_-]+anterior|anterolateral[\s_-]+precaution/i,
+      /(?:anterior|anterolateral).*(?:tha|hip)|hip.*(?:anterior|anterolateral)|\bdaa\b.*(?:tha|hip|precaution)|direct[\s_-]+anterior|anterolateral[\s_-]+precaution|no\s+hip\s+(?:hyper)?ext(?:ension)?/i,
     noteRe:
-      /\b(?:direct\s+anterior(?:\s+approach)?\s+(?:tha|thr|total\s+hip|hip\s+(?:arthroplasty|replacement))|(?:tha|thr|total\s+hip)\s+(?:via\s+)?direct\s+anterior(?:\s+approach)?|anterior\s+(?:approach\s+)?(?:tha|hip)\s+precautions?|\bdaa\s+(?:tha|hip)\b|anterolateral\s+(?:approach\s+)?(?:tha|thr|total\s+hip|hip\s+(?:arthroplasty|replacement|precautions?)))\b/i,
+      /\b(?:(?:direct\s+)?anterior(?:\s+approach)?\s+(?:tha|thr|total\s+hip(?:\s+(?:arthroplasty|replacement))?|hip\s+(?:arthroplasty|replacement|precautions?))|(?:tha|thr|total\s+hip(?:\s+(?:arthroplasty|replacement))?|hip\s+(?:arthroplasty|replacement))\s*(?:[,(-]\s*|\s+via\s+|\s+)(?:direct\s+)?(?:anterior|anterolateral)(?:\s+approach)?|\bdaa\s+(?:tha|hip)\b|anterolateral(?:\s+approach)?\s+(?:tha|thr|total\s+hip(?:\s+(?:arthroplasty|replacement))?|hip\s+(?:arthroplasty|replacement|precautions?)))\b/i,
     getCitations: () => ['AAOS-THA-POST'],
     check: (clauses, pocSide, extraction, tokens, doc) => {
       const isAnterolateral =
@@ -785,10 +858,11 @@ const PRECAUTION_PACKS = Object.freeze([
   },
   {
     key: 'weight_bearing_precautions',
+    label: 'NWB / Partial WB',
     findingId: 'WEIGHT_BEARING_PRECAUTION',
     title: 'Weight-Bearing Precaution Violation',
     tokenRe:
-      /\b(?:nwb|tdwb|ttwb|pwb|weight[\s_-]*bearing|wb[\s_-]*(?:precaution|restriction|status|limit))\b|(?:nwb|tdwb|ttwb|pwb)[\s_-]/i,
+      /\b(?:nwb|tdwb|ttwb|pwb|non[\s_-]*weight[\s_-]*bearing|partial[\s_-]*weight[\s_-]*bearing|toe[\s_-]*touch[\s_-]*weight[\s_-]*bearing|touch[\s_-]*down[\s_-]*weight[\s_-]*bearing|weight[\s_-]*bearing|wb[\s_-]*(?:precaution|restriction|status|limit))\b|(?:nwb|tdwb|ttwb|pwb)[\s_-]/i,
     noteRe:
       /\b(?:nwb|non[\s-]?weight[\s-]?bearing|tdwb|ttwb|toe[\s-]?touch\s+weight[\s-]?bearing|touch[\s-]?down\s+weight[\s-]?bearing|pwb|partial\s+weight[\s-]?bearing)\b/i,
     customClearedRe: WB_CLEARED_RE,
@@ -807,9 +881,10 @@ const PRECAUTION_PACKS = Object.freeze([
   },
   {
     key: 'sternal_precautions',
+    label: 'Sternal',
     findingId: 'POSTOP_PROTOCOL_PRECAUTION',
     title: 'Post-Op Sternal Precaution Violation',
-    tokenRe: /sternal|sternotomy|cabg/i,
+    tokenRe: /sternal|sternotomy|cabg|no\s+pushing\s+(?:with|through)\s+arms/i,
     noteRe: /\b(?:sternal\s+precautions?|post[\s-]?cabg|s\/p\s+cabg|median\s+sternotomy)\b/i,
     getCitations: () => ['APTA-ACUTE-VITALS-2021'],
     check: (clauses, _pocSide, extraction) =>
@@ -826,9 +901,11 @@ const PRECAUTION_PACKS = Object.freeze([
   },
   {
     key: 'rcr_prom_only',
+    label: 'RCR PROM-Only',
     findingId: 'POSTOP_PROTOCOL_PRECAUTION',
     title: 'Post-Op Rotator Cuff Repair (PROM-Only) Precaution Violation',
-    tokenRe: /rcr.*prom|prom[\s_-]*only|no[\s_-]*arom|rotator[\s_-]*cuff.*(?:prom|precaution)/i,
+    tokenRe:
+      /rcr.*prom|prom[\s_-]*only|passive[\s_-]*rom[\s_-]*only|no[\s_-]*arom|no[\s_-]*active[\s_-]*(?:shoulder|rom|elevation)|rotator[\s_-]*cuff.*(?:prom|precaution|protocol)/i,
     noteRe: /\b(?:prom\s+only|passive\s+rom\s+only|no\s+arom|no\s+active\s+(?:shoulder|rom|elevation))\b/i,
     noteContextRe: /\b(?:rcr|rotator\s+cuff|shoulder|supraspinatus)\b/i,
     getCitations: (mode) => [mode === MODES.HOME_HEALTH_OASIS ? 'CMS-HH-7-40' : 'CMS-OP-15-220'],
@@ -846,9 +923,11 @@ const PRECAUTION_PACKS = Object.freeze([
   },
   {
     key: 'tsa_subscapularis',
+    label: 'TSA Subscapularis',
     findingId: 'POSTOP_PROTOCOL_PRECAUTION',
     title: 'Post-Op Shoulder Arthroplasty (Subscapularis) Precaution Violation',
-    tokenRe: /subscapularis|tsa[\s_-]*(?:precaution|subscap|protocol)|rtsa[\s_-]*(?:precaution|protocol)/i,
+    tokenRe:
+      /subscapularis|no[\s_-]*active[\s_-]*(?:shoulder[\s_-]*)?(?:ir|internal[\s_-]*rotation)|behind[\s_-]*back|tsa[\s_-]*(?:precaution|subscap|protocol)|rtsa[\s_-]*(?:precaution|protocol)|total[\s_-]*shoulder[\s_-]*precaution/i,
     noteRe: /\b(?:subscapularis\s+(?:precautions?|protection|repair)|(?:tsa|rtsa|total\s+shoulder\s+arthroplasty)\s+precautions?)\b/i,
     getCitations: (mode) => [mode === MODES.HOME_HEALTH_OASIS ? 'CMS-HH-7-40' : 'CMS-OP-15-220'],
     check: (clauses, pocSide, extraction) =>
@@ -865,9 +944,11 @@ const PRECAUTION_PACKS = Object.freeze([
   },
   {
     key: 'lumbar_fusion_blt',
+    label: 'Lumbar Fusion BLT',
     findingId: 'POSTOP_PROTOCOL_PRECAUTION',
     title: 'Post-Op Lumbar Fusion (BLT) Precaution Violation',
-    tokenRe: /\bblt\b|lumbar[\s_-]*fusion|tlif|plif|alif|spinal[\s_-]*fusion/i,
+    tokenRe:
+      /\bblt\b|no[\s_-]*bending[\s,_-]*lifting[\s,_-]*(?:or[\s_-]*)?twisting|lumbar[\s_-]*fusion|tlif|plif|alif|spinal[\s_-]*fusion/i,
     noteRe:
       /\b(?:blt\s+precautions?|no\s+bending\s*,?\s*lifting|lumbar\s+fusion\s+precautions?|(?:s\/p|post[\s-]?op|status\s+post)\s+(?:l[1-5]\s*[-/]\s*(?:l[1-5]|s1)\s+)?(?:lumbar\s+fusion|tlif|plif|alif))\b/i,
     getCitations: (mode) => [mode === MODES.HOME_HEALTH_OASIS ? 'CMS-HH-7-40' : 'CMS-OP-15-220'],
@@ -885,9 +966,128 @@ const PRECAUTION_PACKS = Object.freeze([
   },
 ]);
 
+const POC_DX_REMOTE_OR_LIFTED_RE =
+  /\b(?:years?\s+ago|remote|precautions?\s+(?:lifted|discontinued|cleared|removed)|no\s+(?:hip\s+|active\s+)?precautions?)\b/i;
+
+const BARE_THA_RE =
+  /\b(?:tha|thr|total\s+hip(?:\s+(?:arthroplasty|replacement))?|z96\.64[123])\b/i;
+
+function isEarlyPostOpWindow(text) {
+  const s = String(text ?? '');
+  if (!s) return false;
+
+  // POD <= 42 ("POD 21", "post-op day 14", "21 days post op")
+  const dayRes = [
+    /\b(?:pod|post[\s-]?op(?:erative)?\s+day)\s*#?(\d{1,3})\b/gi,
+    /\b(\d{1,3})\s*(?:days?|d)\s+(?:post[\s-]?op|s\/p|status\s+post)\b/gi,
+  ];
+  for (const re of dayRes) {
+    let m;
+    while ((m = re.exec(s)) !== null) {
+      const d = Number(m[1]);
+      if (Number.isInteger(d) && d >= 0 && d <= 42) return true;
+    }
+  }
+
+  // <= 6 weeks post-op ("3 weeks post op", "status post 4 weeks", "post-op week 3", "3 wks s/p")
+  const wkRes = [
+    /\b(\d{1,2})\s*(?:weeks?|wks?|wk)\s+(?:post[\s-]?op|s\/p|status\s+post)\b/gi,
+    /\b(?:status\s+post|s\/p|post[\s-]?op)\s+(?:week\s*)?(\d{1,2})\s*(?:weeks?|wks?|wk)?\b/gi,
+  ];
+  for (const re of wkRes) {
+    let m;
+    while ((m = re.exec(s)) !== null) {
+      const w = Number(m[1]);
+      // For the second pattern, ensure "weeks/wks/week" actually appears in the match so "s/p 14" doesn't match
+      if (!/week|wk/i.test(m[0])) continue;
+      if (Number.isInteger(w) && w >= 0 && w <= 6) return true;
+    }
+  }
+
+  return false;
+}
+
 /**
- * Evaluates all registered post-op and movement precaution packs and emits a fail-visible
- * Tier 2 UNMONITORED_PRECAUTION_NOTICE for any unimplemented token in pocContext.activePrecautions.
+ * Resolves explicit, auto-inferred (from PMH-stripped POC Diagnosis or current note),
+ * lifted precaution packs, and unmonitored custom tokens so both validators and UI share
+ * one transparent source of truth.
+ */
+export function resolveActivePrecautionPacks(parsedDoc, analyzedClauses = null, pocContext = {}) {
+  const doc = normalizeDoc(parsedDoc);
+  const clauses = getClauses(doc, analyzedClauses);
+  const activeTokens = parsePrecautionTokens(pocContext?.activePrecautions);
+  const rawCtxDiag = String(pocContext?.diagnosis ?? '').trim();
+  const cleanCtxDiag = rawCtxDiag
+    .split(/\b(?:pmh|psh|past\s+medical\s+history|history\s+of)\b/i)[0]
+    .trim();
+  const dxRemoteOrLifted = POC_DX_REMOTE_OR_LIFTED_RE.test(cleanCtxDiag);
+
+  const explicitPacks = [];
+  const autoInferredPacks = [];
+  const liftedPacks = [];
+
+  for (const pack of PRECAUTION_PACKS) {
+    const activeFromPocToken = activeTokens.some((t) => pack.tokenRe.test(t));
+    const explicitlyLiftedInNote = isClauseLiftedForPrecaution(
+      clauses,
+      pack.customClearedRe || null,
+      pack.key,
+      true
+    );
+    const softLiftedInNote = isClauseLiftedForPrecaution(
+      clauses,
+      pack.customClearedRe || null,
+      pack.key,
+      false
+    );
+
+    const contextScopeText = `${cleanCtxDiag} ${doc.cleanText}`;
+    const passesPackContext = !pack.noteContextRe || pack.noteContextRe.test(contextScopeText);
+
+    const matchedPocDx =
+      Boolean(cleanCtxDiag) && !dxRemoteOrLifted && pack.noteRe.test(cleanCtxDiag) && passesPackContext;
+    const matchedNote = hasAffirmedCurrentNoteMatch(clauses, pack.noteRe) && passesPackContext;
+
+    if (activeFromPocToken && !explicitlyLiftedInNote) {
+      explicitPacks.push({
+        key: pack.key,
+        label: pack.label,
+        findingId: pack.findingId,
+        source: 'poc_token',
+      });
+    } else if (!explicitlyLiftedInNote && !softLiftedInNote && (matchedPocDx || matchedNote)) {
+      autoInferredPacks.push({
+        key: pack.key,
+        label: pack.label,
+        findingId: pack.findingId,
+        source: matchedPocDx ? 'poc_diagnosis' : 'note_text',
+      });
+    } else if (
+      explicitlyLiftedInNote ||
+      (softLiftedInNote && (activeFromPocToken || matchedPocDx || matchedNote))
+    ) {
+      liftedPacks.push({
+        key: pack.key,
+        label: pack.label,
+        findingId: pack.findingId,
+        source: 'lifted_in_note',
+      });
+    }
+  }
+
+  const unmonitoredTokens = activeTokens.filter(
+    (token) =>
+      !PRECAUTION_PACKS.some((p) => p.tokenRe.test(token)) &&
+      !PASSIVE_MONITORING_TOKEN_RE.test(token)
+  );
+
+  return { explicitPacks, autoInferredPacks, liftedPacks, unmonitoredTokens };
+}
+
+/**
+ * Evaluates all registered post-op and movement precaution packs (explicit + auto-inferred from POC Dx/note),
+ * emits a lightweight Tier 2 THA_APPROACH_UNSPECIFIED_CHECK on bare early post-op THA with >90° hip flexion
+ * or >0° hip hyperextension, and emits a fail-visible Tier 2 UNMONITORED_PRECAUTION_NOTICE for custom tokens.
  *
  * @returns {Array<{ id: string, tier: number, category: string, title: string, detail: string, citationIds: string[], sourceSpan: string }>}
  */
@@ -903,29 +1103,16 @@ export function evaluatePrecautions(
   const pocSide = normalizeSide(pocContext?.treatedSide);
   const mode = effectiveMode || extraction?.mode || pocContext?.mode || MODES.OUTPATIENT_ORTHO;
   const activeTokens = parsePrecautionTokens(pocContext?.activePrecautions);
+  const resolved = resolveActivePrecautionPacks(doc, clauses, pocContext);
+  const activePackKeys = new Set([
+    ...resolved.explicitPacks.map((p) => p.key),
+    ...resolved.autoInferredPacks.map((p) => p.key),
+  ]);
+  const liftedPackKeys = new Set(resolved.liftedPacks.map((p) => p.key));
   const findings = [];
 
   for (const pack of PRECAUTION_PACKS) {
-    const activeFromPoc = activeTokens.some((t) => pack.tokenRe.test(t));
-    const explicitlyLiftedInNote = isClauseLiftedForPrecaution(
-      clauses,
-      pack.customClearedRe || null,
-      pack.key,
-      true
-    );
-    let isActive = activeFromPoc && !explicitlyLiftedInNote;
-
-    if (!isActive && !explicitlyLiftedInNote) {
-      const lifted = isClauseLiftedForPrecaution(clauses, pack.customClearedRe || null, pack.key, false);
-      if (!lifted) {
-        const noteMatched = hasAffirmedCurrentNoteMatch(clauses, pack.noteRe);
-        if (noteMatched && (!pack.noteContextRe || pack.noteContextRe.test(`${pocContext?.diagnosis || ''} ${doc.cleanText}`))) {
-          isActive = true;
-        }
-      }
-    }
-
-    if (!isActive) continue;
+    if (!activePackKeys.has(pack.key)) continue;
 
     const violationSpan = pack.check(clauses, pocSide, extraction, activeTokens, doc);
     if (violationSpan) {
@@ -941,10 +1128,52 @@ export function evaluatePrecautions(
     }
   }
 
+  // Decision A3: Lightweight Tier 2 advisory when bare early post-op THA (Z96.641-643 / THA, POD <= 42 or <= 6 wks)
+  // has neither posterior nor anterior approach specified and precautions are neither listed nor lifted,
+  // yet operative-side hip flexion > 90° or hip hyperextension > 0° is documented.
+  const hasAnyThaPack =
+    activePackKeys.has('posterior_tha_precautions') ||
+    activePackKeys.has('anterior_tha_precautions');
+  const thaLiftedInNote =
+    liftedPackKeys.has('posterior_tha_precautions') ||
+    liftedPackKeys.has('anterior_tha_precautions') ||
+    isClauseLiftedForPrecaution(clauses, null, 'posterior_tha_precautions', false) ||
+    isClauseLiftedForPrecaution(clauses, null, 'anterior_tha_precautions', false);
+
+  if (!hasAnyThaPack && !thaLiftedInNote) {
+    const rawCtxDiag = String(pocContext?.diagnosis ?? '').trim();
+    const cleanCtxDiag = rawCtxDiag
+      .split(/\b(?:pmh|psh|past\s+medical\s+history|history\s+of)\b/i)[0]
+      .trim();
+    const activeNonPmhText = clauses
+      .filter((c) => c.section !== 'pmh' && c.temporality !== 'historical' && c.experiencer === 'patient_involved')
+      .map((c) => c.text)
+      .join(' ');
+    const combinedNonPmh = `${cleanCtxDiag} ${activeNonPmhText}`.trim();
+
+    const hasBareTha =
+      (cleanCtxDiag && !POC_DX_REMOTE_OR_LIFTED_RE.test(cleanCtxDiag) && BARE_THA_RE.test(cleanCtxDiag)) ||
+      hasAffirmedCurrentNoteMatch(clauses, BARE_THA_RE);
+    const isEarlyPostOp = isEarlyPostOpWindow(combinedNonPmh);
+
+    if (hasBareTha && isEarlyPostOp) {
+      const triggerSpan = findHipFlexionOver90OrHyperext(clauses, pocSide, extraction);
+      if (triggerSpan) {
+        findings.push({
+          id: 'THA_APPROACH_UNSPECIFIED_CHECK',
+          tier: TIERS.TIER_2_CONFIRM_REQUIRED,
+          category: 'safety',
+          title: 'Early Post-Op THA Approach Unspecified — Verify Precautions',
+          detail: `Early post-op Total Hip Arthroplasty is documented without specifying surgical approach (posterior vs. direct anterior) or surgeon precaution status, alongside operative-limb hip movement ("${triggerSpan}"). Confirm surgical approach and whether active hip dislocation precautions apply (AAOS-THA-POST).`,
+          citationIds: ['AAOS-THA-POST'],
+          sourceSpan: triggerSpan,
+        });
+      }
+    }
+  }
+
   // Fail-visible contract: never silently drop an unrecognized activePrecautions token
-  for (const token of activeTokens) {
-    const matchedPack = PRECAUTION_PACKS.some((p) => p.tokenRe.test(token));
-    if (matchedPack || PASSIVE_MONITORING_TOKEN_RE.test(token)) continue;
+  for (const token of resolved.unmonitoredTokens) {
     findings.push({
       id: 'UNMONITORED_PRECAUTION_NOTICE',
       tier: TIERS.TIER_2_CONFIRM_REQUIRED,
@@ -983,7 +1212,13 @@ const BILATERAL_LIMB_RE =
   /\b(?:bilateral(?:ly)?|B\/L|BL)\s+(?:(?:simultaneous|total|lower|upper|knee|hip|shoulder|ankle|foot|elbow|wrist|hand|forearm|leg|arm|extremit(?:y|ies)|le|ue|tka|tha|tsa|oa)\b)/gi;
 
 const OBJ_ROM_LATERALITY_RE =
-  /\b((?:left|right|Lt\.?|Rt\.?|(?<![0-9])L\.?(?!\d)|(?<![0-9])R\.?(?!\d)|LLE|RLE|LUE|RUE|bilateral|B\/L)\s+(?:knee|hip|shoulder|ankle|foot|elbow|wrist|hand|forearm|radiocarpal|carpal)\s+(?:(?:active|passive)\s+)?(?:(?:AROM|PROM|AAROM|ROM)(?:\s*(?:[:=]|to|at|of)?\s*-?\d{1,3}\s*(?:°|deg(?:rees?)?\b))?|(?:flex(?:ion)?|ext(?:ension)?|abd(?:uction)?|add(?:uction)?|IR|ER|internal\s+rotation|external\s+rotation|dorsiflexion|plantarflexion|DF|PF|pronation|supination|radial\s+deviation|ulnar\s+deviation|elevation)(?:\s+(?:AROM|PROM|AAROM|ROM))?(?:\s*(?:[:=]|to|at|of)?\s*-?\d{1,3}\s*(?:°|deg(?:rees?)?\b))?))/gi;
+  /\b((?:left|right|Lt\.?|Rt\.?|(?<![0-9])L\.?(?!\d)|(?<![0-9])R\.?(?!\d)|LLE|RLE|LUE|RUE|bilateral|B\/L)\s+(?:knee|hip|shoulder|ankle|foot|elbow|wrist|hand|forearm|radiocarpal|carpal)\s+(?:(?:active|passive)\s+)?(?:(?:AROM|PROM|AAROM|ROM)(?:\s*(?:[:=]|to|at|of|is|was)?\s*-?\d{1,3}\s*(?:°|deg(?:rees?)?\b))?|(?:flex(?:ion)?|ext(?:ension)?|abd(?:uction)?|add(?:uction)?|IR|ER|internal\s+rotation|external\s+rotation|dorsiflexion|plantarflexion|DF|PF|pronation|supination|radial\s+deviation|ulnar\s+deviation|elevation)(?:\s+(?:AROM|PROM|AAROM|ROM))?(?:\s*(?:[:=]|to|at|of|is|was)?\s*-?\d{1,3}\s*(?:°|deg(?:rees?)?\b))?))/gi;
+
+const OBJ_ROM_DEG_FIRST_LATERALITY_RE =
+  /(?<![\d.])(-?\d{1,3}\s*(?:°|deg(?:rees?)?\b)\s+(?:of\s+)?(?:(?:active|passive|AROM|PROM|AAROM|ROM)\s+)?(?:(?:left|right|Lt\.?|Rt\.?|(?<![0-9])L\.?(?!\d)|(?<![0-9])R\.?(?!\d)|LLE|RLE|LUE|RUE|bilateral|B\/L)\s+(?:knee|hip|shoulder|ankle|foot|elbow|wrist|hand|forearm|radiocarpal|carpal)\s+(?:(?:active|passive|AROM|PROM|AAROM|ROM)\s+)?(?:flex(?:ion)?|ext(?:ension)?|abd(?:uction)?|add(?:uction)?|IR|ER|internal\s+rotation|external\s+rotation|dorsiflexion|plantarflexion|DF|PF|pronation|supination|elevation)\b|(?:flex(?:ion)?|ext(?:ension)?|abd(?:uction)?|add(?:uction)?|IR|ER|internal\s+rotation|external\s+rotation|dorsiflexion|plantarflexion|DF|PF|pronation|supination|elevation)\s+(?:(?:at|in|of)\s+(?:the\s+)?)?(?:left|right|Lt\.?|Rt\.?|(?<![0-9])L\.?(?!\d)|(?<![0-9])R\.?(?!\d)|LLE|RLE|LUE|RUE|bilateral|B\/L)\s+(?:knee|hip|shoulder|ankle|foot|elbow|wrist|hand|forearm|radiocarpal|carpal)\b)|\b(?:left|right|Lt\.?|Rt\.?|(?<![0-9])L\.?(?!\d)|(?<![0-9])R\.?(?!\d)|LLE|RLE|LUE|RUE|bilateral|B\/L)\s+(?:knee|hip|shoulder|ankle|foot|elbow|wrist|hand|forearm|radiocarpal|carpal)\s+(?:(?:active|passive|AROM|PROM|AAROM|ROM)\s+)?-?\d{1,3}\s*(?:°|deg(?:rees?)?\b)\s+(?:of\s+)?(?:flex(?:ion)?|ext(?:ension)?|abd(?:uction)?|add(?:uction)?|IR|ER|internal\s+rotation|external\s+rotation|dorsiflexion|plantarflexion|DF|PF|pronation|supination|elevation)\b)/gi;
+
+const SURGICAL_ANCHOR_CLAUSE_RE =
+  /\b(?:s\/p|status\s+post|post[\s-]?op(?:erative)?)\s+(?:the\s+)?(?:left|right|Lt\.?|Rt\.?|(?<![0-9])L\.?(?!\d)|(?<![0-9])R\.?(?!\d)|LLE|RLE|LUE|RUE)\b/i;
 
 const VASCULAR_CALF_ONLY_RE =
   /\b(?:calf\s+(?:swelling|edema|warmth|erythema|tenderness|pain|girth)|dvt\s+screen|vascular\s+screen|popliteal|deep\s+venous|homans?)\b/i;
@@ -1053,6 +1288,8 @@ export function evaluateLaterality(parsedDoc, analyzedClauses, pocContext = {}, 
   const txMentions = [];
   const subjMentions = [];
   const unlabeledMentions = [];
+  const surgicalAnchorMentions = [];
+  const nonAnchorUnlabeledMentions = [];
 
   // 1. Collect Objective ROM mentions from extraction.stated_rom (non-historical, non-contralateral)
   for (const r of getRomEntries(extraction)) {
@@ -1096,21 +1333,23 @@ export function evaluateLaterality(parsedDoc, analyzedClauses, pocContext = {}, 
     }
 
     if (c.section === 'objective' || c.section === 'unlabeled') {
-      OBJ_ROM_LATERALITY_RE.lastIndex = 0;
-      let om;
-      while ((om = OBJ_ROM_LATERALITY_RE.exec(masked)) !== null) {
-        if (isStrictlyDeniedInClause(masked, om.index, om[0].length)) continue;
-        const span = rawText.slice(om.index, om.index + om[0].length).trim();
-        const region = matchRegionByToken(span);
-        // Never skip POC-joint ROM due to "pain-free"/"full"; only exempt off-region clearing screens
-        if (c.isClearingScreen && region && pocRegionIds.size > 0 && !pocRegionIds.has(region.id)) {
-          continue;
-        }
-        const side = /\b(?:bilateral|B\/L)\b/i.test(span)
-          ? 'bilateral'
-          : extractExplicitLimbSideFromSpan(span);
-        if (side && !objRomMentions.some((x) => x.span.toLowerCase() === span.toLowerCase())) {
-          objRomMentions.push({ side, span, regionId: region?.id || null });
+      for (const romRe of [OBJ_ROM_LATERALITY_RE, OBJ_ROM_DEG_FIRST_LATERALITY_RE]) {
+        romRe.lastIndex = 0;
+        let om;
+        while ((om = romRe.exec(masked)) !== null) {
+          if (isStrictlyDeniedInClause(masked, om.index, om[0].length)) continue;
+          const span = rawText.slice(om.index, om.index + om[0].length).trim();
+          const region = matchRegionByToken(span);
+          // Never skip POC-joint ROM due to "pain-free"/"full"; only exempt off-region clearing screens
+          if (c.isClearingScreen && region && pocRegionIds.size > 0 && !pocRegionIds.has(region.id)) {
+            continue;
+          }
+          const side = /\b(?:bilateral|B\/L)\b/i.test(span)
+            ? 'bilateral'
+            : extractExplicitLimbSideFromSpan(span);
+          if (side && !objRomMentions.some((x) => x.span.toLowerCase() === span.toLowerCase())) {
+            objRomMentions.push({ side, span, regionId: region?.id || null });
+          }
         }
       }
     }
@@ -1128,6 +1367,14 @@ export function evaluateLaterality(parsedDoc, analyzedClauses, pocContext = {}, 
       subjMentions.push(...clauseMentions);
     } else if (c.section === 'unlabeled') {
       unlabeledMentions.push(...clauseMentions);
+      if (SURGICAL_ANCHOR_CLAUSE_RE.test(masked)) {
+        surgicalAnchorMentions.push(...clauseMentions);
+      } else {
+        const filteredUnl = VASCULAR_CALF_ONLY_RE.test(rawText)
+          ? clauseMentions.filter((m) => !/\bcalf\b/i.test(m.span))
+          : clauseMentions;
+        nonAnchorUnlabeledMentions.push(...filteredUnl);
+      }
     }
   }
 
@@ -1245,16 +1492,49 @@ export function evaluateLaterality(parsedDoc, analyzedClauses, pocContext = {}, 
       }
     }
   } else if (pocSide === 'unclear') {
-    // Internal Diagnosis-vs-Objective/Interventions contradiction check when POC side is unspecified (LAT-09)
-    const headerSide = summarizeSideSet(headerSides);
-    if (headerSide === 'L' || headerSide === 'R') {
-      const opp = getOppositeSide(headerSide);
-      const oppRomHit = objRomMentions.find((m) => m.side === opp && !objRomSides.has(headerSide));
-      const oppTxHit = txMentions.find((m) => m.side === opp && !txSides.has(headerSide));
+    // Internal Diagnosis / POC-Dx / Surgical-Anchor vs Objective/Interventions contradiction check
+    // when POC treatedSide is unspecified (LAT-09 & Blank-Slate PT Sandbox).
+    let anchorSide = summarizeSideSet(headerSides);
+    let anchorLabel = 'Note Diagnosis';
+
+    if (anchorSide === 'unclear') {
+      const rawCtxDiag = String(pocContext?.diagnosis ?? '').trim();
+      const cleanCtxDiag = rawCtxDiag
+        .split(/\b(?:pmh|psh|past\s+medical\s+history|history\s+of)\b/i)[0]
+        .trim();
+      if (cleanCtxDiag) {
+        const pocDiagSides = sideSetOf(extractSideMentionsFromText(cleanCtxDiag));
+        const resolvedPocDiagSide = summarizeSideSet(pocDiagSides);
+        if (resolvedPocDiagSide === 'L' || resolvedPocDiagSide === 'R') {
+          anchorSide = resolvedPocDiagSide;
+          anchorLabel = 'Plan of Care Diagnosis';
+        }
+      }
+    }
+
+    if (anchorSide === 'unclear' && surgicalAnchorMentions.length > 0) {
+      const surgSide = summarizeSideSet(sideSetOf(surgicalAnchorMentions));
+      if (surgSide === 'L' || surgSide === 'R') {
+        anchorSide = surgSide;
+        anchorLabel = 'Post-op surgical anchor';
+      }
+    }
+
+    if (anchorSide === 'L' || anchorSide === 'R') {
+      const opp = getOppositeSide(anchorSide);
+      const nonAnchorSides = sideSetOf(nonAnchorUnlabeledMentions);
+      const oppRomHit = objRomMentions.find((m) => m.side === opp && !objRomSides.has(anchorSide));
+      const oppTxHit = txMentions.find((m) => m.side === opp && !txSides.has(anchorSide));
       const oppObjHit = objBodyMentions.find(
-        (m) => m.side === opp && !objBodySides.has(headerSide) && !objRomSides.has(headerSide)
+        (m) => m.side === opp && !objBodySides.has(anchorSide) && !objRomSides.has(anchorSide)
       );
-      const hit = oppRomHit || oppTxHit || oppObjHit;
+      const oppUnlabeledHit =
+        anchorLabel !== 'Note Diagnosis'
+          ? nonAnchorUnlabeledMentions.find(
+              (m) => m.side === opp && !nonAnchorSides.has(anchorSide) && !objRomSides.has(anchorSide)
+            )
+          : null;
+      const hit = oppRomHit || oppTxHit || oppObjHit || oppUnlabeledHit;
       if (hit) {
         offendingSide = opp;
         mismatchFinding = {
@@ -1262,7 +1542,7 @@ export function evaluateLaterality(parsedDoc, analyzedClauses, pocContext = {}, 
           tier: TIERS.TIER_3_HARD_BLOCK,
           category: 'safety',
           title: 'Internal Chart Laterality Contradiction',
-          detail: `Note Diagnosis specifies side "${headerSide}", but Objective/Interventions document opposite side "${opp}" ("${hit.span}"). Verify correct operative/involved limb before finalizing documentation.`,
+          detail: `${anchorLabel} specifies side "${anchorSide}", but Objective/Interventions document opposite side "${opp}" ("${hit.span}"). Verify correct operative/involved limb before finalizing documentation.`,
           citationIds: [],
           sourceSpan: hit.span,
         };
@@ -1309,7 +1589,10 @@ const DEFERRED_SUFFIX_RE =
   /^\s*(?:is|was|:|-)?\s*(?:deferred|pending|not\s+(?:measured|assessed|tested|stated|obtained)|unable)\b/i;
 
 const OBJ_ROM_REGION_RE =
-  /\b((?:(?:left|right|bilateral|Lt\.?|Rt\.?|(?<![0-9])L\.?(?!\d)|(?<![0-9])R\.?(?!\d)|B\/L)\s+)?(knee|hip|shoulder|ankle|foot|elbow|wrist|hand|forearm|lumbar|cervical|thoracic|sacroiliac|pelvic)\s+(?:(?:active|passive)\s+)?(?:(?:AROM|PROM|AAROM|ROM)(?:\s*(?:[:=]|to|at|of)?\s*-?\d{1,3}\s*(?:°|deg(?:rees?)?\b)(?:\s+(?:of\s+)?(?:flex(?:ion)?|ext(?:ension)?|abd(?:uction)?|add(?:uction)?|IR|ER|internal\s+rotation|external\s+rotation|dorsiflexion|plantarflexion|DF|PF|pronation|supination|rotation|lateral\s+flexion)\b)?)?|(?:flex(?:ion)?|ext(?:ension)?|abd(?:uction)?|add(?:uction)?|IR|ER|internal\s+rotation|external\s+rotation|dorsiflexion|plantarflexion|DF|PF|pronation|supination|radial\s+deviation|ulnar\s+deviation|rotation|lateral\s+flexion)(?:\s+(?:AROM|PROM|AAROM|ROM))?(?:\s+to|\s+at|\s+of|\s*[:=])?\s*-?\d{1,3}\s*(?:°|deg(?:rees?)?\b)))/gi;
+  /\b((?:(?:left|right|bilateral|Lt\.?|Rt\.?|(?<![0-9])L\.?(?!\d)|(?<![0-9])R\.?(?!\d)|B\/L)\s+)?(knee|hip|shoulder|ankle|foot|elbow|wrist|hand|forearm|lumbar|cervical|thoracic|sacroiliac|pelvic)\s+(?:(?:active|passive)\s+)?(?:(?:AROM|PROM|AAROM|ROM)(?:\s*(?:[:=]|to|at|of|is|was)?\s*-?\d{1,3}\s*(?:°|deg(?:rees?)?\b)(?:\s+(?:of\s+)?(?:flex(?:ion)?|ext(?:ension)?|abd(?:uction)?|add(?:uction)?|IR|ER|internal\s+rotation|external\s+rotation|dorsiflexion|plantarflexion|DF|PF|pronation|supination|rotation|lateral\s+flexion)\b)?)?|(?:flex(?:ion)?|ext(?:ension)?|abd(?:uction)?|add(?:uction)?|IR|ER|internal\s+rotation|external\s+rotation|dorsiflexion|plantarflexion|DF|PF|pronation|supination|radial\s+deviation|ulnar\s+deviation|rotation|lateral\s+flexion)(?:\s+(?:AROM|PROM|AAROM|ROM))?(?:\s+to|\s+at|\s+of|\s+is|\s+was|\s*[:=])?\s*-?\d{1,3}\s*(?:°|deg(?:rees?)?\b)))/gi;
+
+const OBJ_ROM_DEG_FIRST_REGION_RE =
+  /(?<![\d.])(-?\d{1,3}\s*(?:°|deg(?:rees?)?\b)\s+(?:of\s+)?(?:(?:left|right|bilateral|Lt\.?|Rt\.?|(?<![0-9])L\.?(?!\d)|(?<![0-9])R\.?(?!\d)|B\/L)\s+)?(knee|hip|shoulder|ankle|foot|elbow|wrist|hand|forearm|lumbar|cervical|thoracic|sacroiliac|pelvic)\s+(?:(?:active|passive|AROM|PROM|AAROM|ROM)\s+)?(?:flex(?:ion)?|ext(?:ension)?|abd(?:uction)?|add(?:uction)?|IR|ER|internal\s+rotation|external\s+rotation|dorsiflexion|plantarflexion|DF|PF|pronation|supination|rotation|lateral\s+flexion|elevation)\b|-?\d{1,3}\s*(?:°|deg(?:rees?)?\b)\s+(?:of\s+)?(?:flex(?:ion)?|ext(?:ension)?|abd(?:uction)?|add(?:uction)?|IR|ER|internal\s+rotation|external\s+rotation|dorsiflexion|plantarflexion|DF|PF|pronation|supination|rotation|lateral\s+flexion|elevation)\s+(?:(?:at|in|of)\s+(?:the\s+)?)?(?:(?:left|right|bilateral|Lt\.?|Rt\.?|(?<![0-9])L\.?(?!\d)|(?<![0-9])R\.?(?!\d)|B\/L)\s+)?(knee|hip|shoulder|ankle|foot|elbow|wrist|hand|forearm|lumbar|cervical|thoracic|sacroiliac|pelvic)\b|\b(?:(?:left|right|bilateral|Lt\.?|Rt\.?|(?<![0-9])L\.?(?!\d)|(?<![0-9])R\.?(?!\d)|B\/L)\s+)?(knee|hip|shoulder|ankle|foot|elbow|wrist|hand|forearm|lumbar|cervical|thoracic|sacroiliac|pelvic)\s+(?:(?:active|passive|AROM|PROM|AAROM|ROM)\s+)?-?\d{1,3}\s*(?:°|deg(?:rees?)?\b)\s+(?:of\s+)?(?:flex(?:ion)?|ext(?:ension)?|abd(?:uction)?|add(?:uction)?|IR|ER|internal\s+rotation|external\s+rotation|dorsiflexion|plantarflexion|DF|PF|pronation|supination|rotation|lateral\s+flexion|elevation)\b)/gi;
 
 const TREATMENT_PATTERNS = [
   /\b((?:(?:left|right|bilateral|Lt\.?|Rt\.?|(?<![0-9])L\.?(?!\d)|(?<![0-9])R\.?(?!\d)|B\/L)\s+)?(knee|patellar|hip|shoulder|rotator\s+cuff|glenohumeral|scapular|subacromial|ankle|achilles|foot|gastrocnemius|soleus|elbow|epicondylitis|epicondylalgia|wrist|carpal|radiocarpal|forearm|hand|lumbar|low\s+back|cervical|neck|thoracic|mid[\s-]?back|sacroiliac|sij|pelvic)\s+(?:(?:active|passive|gentle|manual|joint|banded|resisted|eccentric|isometric|grade\s+[iv1-5]+(?:[\s-]+[iv1-5]+)?)\s+)?(?:AROM|PROM|AAROM|ROM|range\s+of\s+motion|mobiliz(?:ation|ed|ing)?|mob(?:s)?|stretch(?:es|ing|ed)?|strengthen(?:ing)?|exercise(?:s)?|therapy|treatment|manual\s+therapy|massage|manipulation|traction|glide(?:s)?|rehab(?:ilitation)?|soft\s+tissue|STM|flexion(?:\s*(?:\/|and)\s*extension)?|extension|abduction|adduction|external\s+rotation|internal\s+rotation|retraction|stabilization))\b(?!\s+(?:control|mechanics|strategy|precaution|alignment))/gi,
@@ -1428,7 +1711,8 @@ export function detectPocRegionMismatch(
           (c) =>
             c.temporality !== 'plan_or_goal' &&
             !/\b(?:post[\s-]?op|status\s+post|s\/p|\d{2}yo\s+post)\b/i.test(c.text) &&
-            !/\b(?:flex(?:ion)?|ext(?:ension)?)\s+-?\d{1,3}\s*(?:°|deg)/i.test(c.text)
+            !/\b(?:flex(?:ion)?|ext(?:ension)?)\s*(?:[:=]|is|was|to|at|of)?\s*-?\d{1,3}\s*(?:°|deg)/i.test(c.text) &&
+            !/\b-?\d{1,3}\s*(?:°|deg(?:rees?)?\b)[^.;\n]{0,28}\b(?:flex(?:ion)?|ext(?:ension)?|abd(?:uction)?|add(?:uction)?)\b/i.test(c.text)
         );
   const effectiveSubjClauses =
     subjClauses.length > 0
@@ -1522,22 +1806,24 @@ export function detectPocRegionMismatch(
     }
     const rawClause = c.text || '';
     const scanText = maskIdiomsForRegionScan(rawClause, pocIds);
-    OBJ_ROM_REGION_RE.lastIndex = 0;
-    let rm;
-    while ((rm = OBJ_ROM_REGION_RE.exec(scanText)) !== null) {
-      if (isNegatedOrEducatedInClause(scanText, rm.index, rm[0].length)) continue;
-      const prefix = scanText.slice(Math.max(0, rm.index - 36), rm.index);
-      const suffix = scanText.slice(rm.index + rm[0].length, rm.index + rm[0].length + 28);
-      if (GOAL_PREFIX_RE.test(prefix) || GOAL_SUFFIX_RE.test(suffix) || DEFERRED_SUFFIX_RE.test(suffix)) {
-        continue;
-      }
-      const region = matchRegionByToken(rm[2]);
-      if (!region || isExemptRegion(region.id)) continue;
-      if (!offRomByRegion.has(region.id)) {
-        offRomByRegion.set(region.id, {
-          region,
-          span: rawClause.slice(rm.index, rm.index + rm[0].length).trim(),
-        });
+    for (const regionRomRe of [OBJ_ROM_REGION_RE, OBJ_ROM_DEG_FIRST_REGION_RE]) {
+      regionRomRe.lastIndex = 0;
+      let rm;
+      while ((rm = regionRomRe.exec(scanText)) !== null) {
+        if (isNegatedOrEducatedInClause(scanText, rm.index, rm[0].length)) continue;
+        const prefix = scanText.slice(Math.max(0, rm.index - 36), rm.index);
+        const suffix = scanText.slice(rm.index + rm[0].length, rm.index + rm[0].length + 28);
+        if (GOAL_PREFIX_RE.test(prefix) || GOAL_SUFFIX_RE.test(suffix) || DEFERRED_SUFFIX_RE.test(suffix)) {
+          continue;
+        }
+        const region = matchRegionByToken(rm[2] || rm[3] || rm[4]);
+        if (!region || isExemptRegion(region.id)) continue;
+        if (!offRomByRegion.has(region.id)) {
+          offRomByRegion.set(region.id, {
+            region,
+            span: rawClause.slice(rm.index, rm.index + rm[0].length).trim(),
+          });
+        }
       }
     }
   }

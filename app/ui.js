@@ -17,6 +17,7 @@ import {
   TIMED_CPT_CODES,
 } from '../core/schemas.js';
 import { computeOverrideMetrics, evaluateClinicalNote } from '../core/authority.js';
+import { resolveActivePrecautionPacks } from '../core/anatomy_graph.js';
 import { scanAndRedactPhi, scanPocContext } from '../core/phi_guard.js';
 import { retrieveGuidelines } from '../core/rag_retriever.js';
 import { runEvalSuite } from '../eval/run_eval.mjs';
@@ -29,6 +30,84 @@ const STORAGE_KEYS = Object.freeze({
 const MAX_STORED_AUDIT_EVENTS = 500;
 const MIN_OVERRIDE_RATIONALE_CHARS = 12;
 const CUSTOM_CASE_VALUE = '__custom__';
+const BLANK_CASE_VALUE = '__blank__';
+
+const PRECAUTION_CHIP_DEFS = Object.freeze([
+  { key: 'posterior_tha_precautions', label: 'Posterior THA', aliases: [] },
+  { key: 'anterior_tha_precautions', label: 'Anterior THA', aliases: [] },
+  {
+    key: 'weight_bearing_nwb',
+    label: 'NWB / Partial WB',
+    aliases: ['weight_bearing_ttwb', 'weight_bearing_pwb'],
+  },
+  { key: 'sternal_precautions', label: 'Sternal', aliases: [] },
+  { key: 'rotator_cuff_repair_protocol', label: 'RCR PROM-Only', aliases: [] },
+  { key: 'tsa_precautions', label: 'TSA Subscapularis', aliases: [] },
+  { key: 'blt_spine_precautions', label: 'Lumbar Fusion BLT', aliases: [] },
+]);
+
+const BLANK_SANDBOX_STARTERS = Object.freeze([
+  {
+    id: 'dvt_freetext',
+    title: 'Plain-English DVT Red Flag',
+    desc: 'Catches natural calf pain/redness/swelling + splits trailing denial',
+    mode: MODES.OUTPATIENT_ORTHO,
+    pocContext: {
+      treatedSide: 'R',
+      visitsSinceProgressNote: 3,
+      daysSincePtReassessment: 7,
+      activePrecautions: [],
+      diagnosis: 'Status post right TKA, POD 14',
+    },
+    noteText:
+      'Pt reports pain in calf and redness and swelling. 2 weeks post op. Denies chest pain.',
+  },
+  {
+    id: 'tha_auto_dx',
+    title: '120° Posterior THA (Auto from Dx)',
+    desc: 'Auto-enforces Posterior THA precautions from Diagnosis with empty chips',
+    mode: MODES.OUTPATIENT_ORTHO,
+    pocContext: {
+      treatedSide: 'R',
+      visitsSinceProgressNote: 6,
+      daysSincePtReassessment: 21,
+      activePrecautions: [],
+      diagnosis: 'Status post right total hip arthroplasty, posterior approach, POD 21 (ICD-10: Z96.641)',
+    },
+    noteText:
+      'Pt reports pain in calf and redness and swelling. 3 weeks post op.\n\n120 deg R hip flexion\n\nplan: prescribe oxycodone.',
+  },
+  {
+    id: 'oos_rx',
+    title: 'Out-of-Scope Physician Order',
+    desc: 'Abstains on prescribing directive with clickable note quote highlight',
+    mode: MODES.OUTPATIENT_ORTHO,
+    pocContext: {
+      treatedSide: 'R',
+      visitsSinceProgressNote: 4,
+      daysSincePtReassessment: 10,
+      activePrecautions: [],
+      diagnosis: 'Right knee osteoarthritis',
+    },
+    noteText:
+      'R knee flexion 112 deg. Completed 97110 - 20 min therapeutic exercise with tactile cueing for quad activation.\n\nplan: prescribe oxycodone.',
+  },
+  {
+    id: 'side_phi',
+    title: 'Wrong-Side ROM + Synthetic PHI',
+    desc: 'Blocks local PHI (date + slash phone) & flags internal R vs L mismatch',
+    mode: MODES.OUTPATIENT_ORTHO,
+    pocContext: {
+      treatedSide: 'unclear',
+      visitsSinceProgressNote: 2,
+      daysSincePtReassessment: 5,
+      activePrecautions: [],
+      diagnosis: '',
+    },
+    noteText:
+      'Surgery 03/15/2026 s/p R TKA POD 14. Callback 503/555-0199.\nL knee flexion 95 deg. 97110 for 15 min with verbal cueing.',
+  },
+]);
 
 const SYNTHETIC_PHI_SAMPLE =
   'Patient: Elena Brooks | DOB: 09/14/1971 | MRN: 441209 | SSN 999-00-1234 | Phone: (503) 555-0142 | Email: elena.brooks@example.test\n';
@@ -124,6 +203,7 @@ const state = {
   scorecardSource: 'Not loaded',
   mode: MODES.OUTPATIENT_ORTHO,
   caseId: null,
+  isBlankSandbox: false,
   pocContext: {
     treatedSide: 'R',
     activePrecautions: [],
@@ -203,8 +283,11 @@ function cacheDom() {
     'pocVisitsLabel',
     'pocVisits',
     'pocPrecautions',
+    'pocPrecautionChips',
+    'pocAutoStatus',
     'pocDiagnosis',
     'wordCount',
+    'newBlankNoteBtn',
     'resetSampleBtn',
     'privacyStatus',
     'tryPhiBtn',
@@ -696,6 +779,9 @@ function resolveInitialTarget(cases, search) {
   const params = new URLSearchParams(search || '');
   const resolvedMode = resolveModeFromQuery(params);
   const rawCase = (params.get('case') || '').trim().toUpperCase();
+  if (rawCase === 'BLANK' || rawCase === '__BLANK__') {
+    return { mode: resolvedMode, caseId: BLANK_CASE_VALUE };
+  }
   if (rawCase) {
     const matchedCase = cases.find(
       (c) => String(c.id || '').toUpperCase() === rawCase
@@ -713,7 +799,12 @@ function syncUrlForPack(mode, caseId = null) {
     const pathname = window.location.pathname || '/';
     const defaultCaseId = mode === MODES.HOME_HEALTH_OASIS ? 'HH-02' : 'OP-02';
     let nextUrl;
-    if (caseId && caseId !== CUSTOM_CASE_VALUE && caseId !== defaultCaseId) {
+    if (caseId === BLANK_CASE_VALUE) {
+      nextUrl =
+        mode === MODES.HOME_HEALTH_OASIS
+          ? `${pathname}?pack=home-health&case=blank`
+          : `${pathname}?case=blank`;
+    } else if (caseId && caseId !== CUSTOM_CASE_VALUE && caseId !== defaultCaseId) {
       nextUrl = `${pathname}?case=${encodeURIComponent(caseId)}`;
     } else {
       nextUrl = mode === MODES.HOME_HEALTH_OASIS ? `${pathname}?pack=home-health` : pathname;
@@ -731,6 +822,7 @@ function populateCaseSelect({ includeCustom = false } = {}) {
   const customOption = includeCustom
     ? `<option value="${CUSTOM_CASE_VALUE}">Custom note (unsaved)</option>`
     : '';
+  const blankOption = `<option value="${BLANK_CASE_VALUE}">Blank note · Start from scratch (PT sandbox)</option>`;
   const presetOptions = packCases
     .map(
       (c) =>
@@ -740,9 +832,11 @@ function populateCaseSelect({ includeCustom = false } = {}) {
     )
     .join('');
 
-  el.caseSelect.innerHTML = customOption + presetOptions;
+  el.caseSelect.innerHTML = customOption + blankOption + presetOptions;
   if (includeCustom) {
     el.caseSelect.value = CUSTOM_CASE_VALUE;
+  } else if (state.isBlankSandbox || state.caseId === BLANK_CASE_VALUE) {
+    el.caseSelect.value = BLANK_CASE_VALUE;
   } else if (state.caseId && packCases.some((c) => c.id === state.caseId)) {
     el.caseSelect.value = state.caseId;
   }
@@ -787,7 +881,102 @@ function syncEngineModeUI() {
   }
 }
 
-function syncPocInputs() {
+const ALL_CHIP_KEY_SET = new Set(
+  PRECAUTION_CHIP_DEFS.flatMap((d) => [d.key, ...d.aliases])
+);
+
+function splitPrecautionsForUi(activePrecautions) {
+  const list = Array.isArray(activePrecautions) ? activePrecautions : [];
+  const chipTokens = [];
+  const customTokens = [];
+  for (const raw of list) {
+    const token = String(raw ?? '').trim();
+    if (!token) continue;
+    if (ALL_CHIP_KEY_SET.has(token.toLowerCase())) {
+      chipTokens.push(token);
+    } else {
+      customTokens.push(token);
+    }
+  }
+  return { chipTokens, customTokens };
+}
+
+function getResolvedPrecautions(override = null) {
+  if (override && typeof override === 'object') return override;
+  return resolveActivePrecautionPacks(state.noteText || '', null, state.pocContext);
+}
+
+function renderPrecautionChips(resolvedOverride = null) {
+  if (!el.pocPrecautionChips) return;
+  const resolved = getResolvedPrecautions(resolvedOverride);
+  const selectedLower = new Set(
+    (state.pocContext.activePrecautions || []).map((s) => String(s ?? '').trim().toLowerCase())
+  );
+  const autoMap = new Map(
+    (Array.isArray(resolved?.autoInferredPacks) ? resolved.autoInferredPacks : []).map((p) => [
+      p.key,
+      p,
+    ])
+  );
+  const liftedSet = new Set(Array.isArray(resolved?.liftedPacks) ? resolved.liftedPacks : []);
+
+  el.pocPrecautionChips.innerHTML = PRECAUTION_CHIP_DEFS.map((def) => {
+    const keys = [def.key, ...def.aliases];
+    const isSelected = keys.some((k) => selectedLower.has(k));
+    const autoInfo = !isSelected ? autoMap.get(def.key) || null : null;
+    const isLifted = !isSelected && !autoInfo && liftedSet.has(def.key);
+
+    const cls = [
+      'precaution-chip',
+      isSelected ? 'is-selected' : autoInfo ? 'is-auto' : isLifted ? 'is-lifted' : '',
+    ]
+      .filter(Boolean)
+      .join(' ');
+    const tagHtml = autoInfo
+      ? `<span class="precaution-chip-tag">Auto</span>`
+      : isLifted
+        ? `<span class="precaution-chip-tag">Lifted</span>`
+        : '';
+    const title = isSelected
+      ? `Active precaution (${def.label}) — click to toggle off`
+      : autoInfo
+        ? `Auto-detected from ${autoInfo.source === 'poc_diagnosis' ? 'POC diagnosis' : 'visit note'} — click to pin explicitly`
+        : isLifted
+          ? `${def.label} noted as lifted/cleared in visit note`
+          : `Click to activate ${def.label} precautions`;
+
+    return `<button type="button" class="${cls}" data-precaution-chip="${escapeHtml(
+      def.key
+    )}" aria-pressed="${String(isSelected)}" title="${escapeHtml(title)}">${escapeHtml(
+      def.label
+    )}${tagHtml}</button>`;
+  }).join('');
+
+  if (el.pocAutoStatus) {
+    const autoPacks = Array.isArray(resolved?.autoInferredPacks) ? resolved.autoInferredPacks : [];
+    const liftedPacks = Array.isArray(resolved?.liftedPacks) ? resolved.liftedPacks : [];
+    const notes = [];
+    if (autoPacks.length > 0) {
+      const labels = autoPacks.map(
+        (p) => `${p.label} (${p.source === 'poc_diagnosis' ? 'from Dx' : 'from note'})`
+      );
+      notes.push(`Auto-detected: ${labels.join(', ')}`);
+    }
+    if (liftedPacks.length > 0) {
+      const liftedLabels = liftedPacks.map((k) => humanizePrecaution(k));
+      notes.push(`Cleared/lifted in note: ${liftedLabels.join(', ')}`);
+    }
+    if (notes.length > 0) {
+      el.pocAutoStatus.textContent = notes.join(' · ');
+      el.pocAutoStatus.hidden = false;
+    } else {
+      el.pocAutoStatus.textContent = '';
+      el.pocAutoStatus.hidden = true;
+    }
+  }
+}
+
+function syncPocInputs(resolvedOverride = null) {
   const isHh = state.mode === MODES.HOME_HEALTH_OASIS;
   el.pocSide.value = state.pocContext.treatedSide || 'unclear';
   if (el.pocVisitsLabel) {
@@ -799,19 +988,27 @@ function syncPocInputs() {
       ? state.pocContext.daysSincePtReassessment ?? 1
       : state.pocContext.visitsSinceProgressNote ?? 1
   );
-  el.pocPrecautions.value = (state.pocContext.activePrecautions || []).join(', ');
+  const { customTokens } = splitPrecautionsForUi(state.pocContext.activePrecautions);
+  el.pocPrecautions.value = customTokens.join(', ');
   el.pocDiagnosis.value = state.pocContext.diagnosis || '';
-  renderPocSummary();
+  renderPrecautionChips(resolvedOverride);
+  renderPocSummary(resolvedOverride);
 }
 
-function renderPocSummary() {
+function renderPocSummary(resolvedOverride = null) {
   const isHh = state.mode === MODES.HOME_HEALTH_OASIS;
   const sideText = SIDE_LABELS[state.pocContext.treatedSide] || 'Side unspecified';
   const dx = formatShortDiagnosis(state.pocContext.diagnosis);
-  const precs = (state.pocContext.activePrecautions || [])
+  const explicitPrecs = (state.pocContext.activePrecautions || [])
     .map(humanizePrecaution)
     .filter(Boolean);
-  const precText = precs.length ? precs.join(', ') : 'None';
+  const resolved = getResolvedPrecautions(resolvedOverride);
+  const autoPacks = Array.isArray(resolved?.autoInferredPacks) ? resolved.autoInferredPacks : [];
+  const autoPrecs = autoPacks.map(
+    (p) => `${p.label} (auto from ${p.source === 'poc_diagnosis' ? 'Dx' : 'note'})`
+  );
+  const allPrecs = [...explicitPrecs, ...autoPrecs];
+  const precText = allPrecs.length ? allPrecs.join(', ') : 'None';
 
   const cadenceHtml = isHh
     ? `<span class="tabular" title="30-calendar-day qualified PT functional reassessment (42 CFR §409.44)">Day ${escapeHtml(
@@ -831,11 +1028,110 @@ function renderPocSummary() {
     `<span>Precautions: ${escapeHtml(precText)}</span>`;
 }
 
+function setPocFormOpen(isOpen) {
+  el.pocForm.classList.toggle('open', Boolean(isOpen));
+  el.pocEditBtn.setAttribute('aria-expanded', String(Boolean(isOpen)));
+  el.pocEditBtn.textContent = isOpen ? 'Done' : 'Edit';
+}
+
+function updateResetButtonLabel() {
+  if (!el.resetSampleBtn) return;
+  el.resetSampleBtn.textContent = state.isBlankSandbox ? 'Clear blank note' : 'Reset sample';
+}
+
+function loadBlankSandbox({ mode = state.mode, openPoc = true, syncUrl = true } = {}) {
+  window.clearTimeout(evalTimer);
+  state.isBlankSandbox = true;
+  state.caseId = BLANK_CASE_VALUE;
+  state.mode = mode === MODES.HOME_HEALTH_OASIS ? MODES.HOME_HEALTH_OASIS : MODES.OUTPATIENT_ORTHO;
+  state.pocContext = {
+    treatedSide: 'unclear',
+    activePrecautions: [],
+    visitsSinceProgressNote: 1,
+    daysSincePtReassessment: 1,
+    diagnosis: '',
+  };
+  state.noteText = '';
+  state.caseLoadedAt = Date.now();
+  state.showAllCorpus = false;
+  state.tieChoiceCode = null;
+  state.tier2Confirmed = false;
+  state.lastTier2Key = '';
+  state.lastSignoffMeta = null;
+  state.lastExtractionOverride = null;
+  state.simulatedHallucinationActive = false;
+  state.simulatedHallucinationMeta = null;
+  state.noteEditedSinceLoad = false;
+  state.workspaceModifiedFromPreset = false;
+  state.scopeDisclosureOpen = false;
+
+  populateCaseSelect();
+  el.caseSelect.value = BLANK_CASE_VALUE;
+  el.noteTextarea.value = '';
+  syncRulePackSelect();
+  updateResetButtonLabel();
+  setPocFormOpen(openPoc);
+  syncPocInputs();
+  renderHallucinationBanner();
+  closeOverridePanel();
+  hideSignoffConfirmed();
+  if (syncUrl) {
+    syncUrlForPack(state.mode, BLANK_CASE_VALUE);
+  }
+  runEvaluation({
+    useGoldenPreset: false,
+    statusHint: 'Blank PT sandbox ready — enter any synthetic clinical note',
+  });
+}
+
+function loadSandboxStarter(starterId) {
+  const starter = BLANK_SANDBOX_STARTERS.find((s) => s.id === starterId);
+  if (!starter) return;
+  window.clearTimeout(evalTimer);
+  state.isBlankSandbox = true;
+  state.caseId = BLANK_CASE_VALUE;
+  state.mode = starter.mode || state.mode;
+  state.pocContext = clonePoc(starter.pocContext);
+  state.noteText = starter.noteText || '';
+  state.caseLoadedAt = Date.now();
+  state.showAllCorpus = false;
+  state.tieChoiceCode = null;
+  state.tier2Confirmed = false;
+  state.lastTier2Key = '';
+  state.lastSignoffMeta = null;
+  state.lastExtractionOverride = null;
+  state.simulatedHallucinationActive = false;
+  state.simulatedHallucinationMeta = null;
+  state.noteEditedSinceLoad = true;
+  state.workspaceModifiedFromPreset = true;
+  state.scopeDisclosureOpen = false;
+
+  populateCaseSelect();
+  el.caseSelect.value = BLANK_CASE_VALUE;
+  el.noteTextarea.value = state.noteText;
+  syncRulePackSelect();
+  updateResetButtonLabel();
+  syncPocInputs();
+  renderHallucinationBanner();
+  closeOverridePanel();
+  hideSignoffConfirmed();
+  syncUrlForPack(state.mode, BLANK_CASE_VALUE);
+  runEvaluation({
+    useGoldenPreset: false,
+    statusHint: `Loaded sandbox starter: ${starter.title}`,
+  });
+}
+
 function loadCase(caseId) {
   if (!caseId || caseId === CUSTOM_CASE_VALUE) return;
+  if (caseId === BLANK_CASE_VALUE) {
+    loadBlankSandbox({ mode: state.mode, openPoc: true, syncUrl: true });
+    return;
+  }
   const tc = state.cases.find((c) => c.id === caseId);
   if (!tc) return;
   window.clearTimeout(evalTimer);
+  state.isBlankSandbox = false;
   state.caseId = tc.id;
   state.mode = tc.mode;
   state.pocContext = clonePoc(tc.pocContext);
@@ -857,6 +1153,7 @@ function loadCase(caseId) {
   el.caseSelect.value = tc.id;
   el.noteTextarea.value = state.noteText;
   syncRulePackSelect();
+  updateResetButtonLabel();
   syncPocInputs();
   renderHallucinationBanner();
   closeOverridePanel();
@@ -1209,6 +1506,8 @@ async function runEvaluation({
 
   renderPrivacyBanner(result.phiCheck);
   renderHallucinationBanner();
+  renderPrecautionChips(result.resolvedPrecautions);
+  renderPocSummary(result.resolvedPrecautions);
   renderVerdictCard(result);
   renderFindings(result);
   renderVerifiedData(result);
@@ -1279,7 +1578,42 @@ function hasActivePhiBlock(result) {
   );
 }
 
+function isCalmBlankState(result) {
+  return (
+    state.noteText.trim() === '' &&
+    !hasActivePhiBlock(result) &&
+    !state.simulatedHallucinationActive
+  );
+}
+
 function renderVerdictCard(result) {
+  if (isCalmBlankState(result)) {
+    state.tier2Confirmed = false;
+    state.lastTier2Key = '';
+    el.tierPill.className = 'tier-pill tier-neutral';
+    const tierDot = el.tierPill.querySelector('.status-dot');
+    if (tierDot) {
+      tierDot.className = 'status-dot neutral';
+    }
+    if (el.tierLabel) {
+      el.tierLabel.textContent = 'Ready for note';
+    }
+    el.verdictMetrics.innerHTML = '';
+    el.verdictSummary.textContent =
+      'Enter or paste a synthetic physical therapy note on the left to run live safety, precaution, billing, grounding, and PHI checks locally.';
+    el.tier2ConfirmRow.hidden = true;
+    el.tier2ConfirmCheckbox.checked = false;
+    el.approveBtn.disabled = true;
+    el.editActionBtn.disabled = false;
+    el.overrideActionBtn.disabled = true;
+    el.signoffHelper.hidden = false;
+    el.signoffHelper.textContent = 'Enter a synthetic clinical note to run live verification';
+    if (el.overridePanel.classList.contains('open')) {
+      closeOverridePanel();
+    }
+    return;
+  }
+
   const tier = result.overallTier || TIERS.TIER_1_AUTO_DRAFT;
   const labelMap = {
     1: 'Ready to sign',
@@ -1463,6 +1797,29 @@ function renderTieRadioSelector(tiedCodes, selectedCode, groupName) {
 }
 
 function renderFindings(result) {
+  if (isCalmBlankState(result)) {
+    const starterBtns = BLANK_SANDBOX_STARTERS.map(
+      (s) => `
+        <button type="button" class="sandbox-starter-btn" data-sandbox-starter="${escapeHtml(s.id)}">
+          <span class="sandbox-starter-title">${escapeHtml(s.title)}</span>
+          <span class="sandbox-starter-desc">${escapeHtml(s.desc)}</span>
+        </button>
+      `
+    ).join('');
+
+    el.findingsContainer.innerHTML = `
+      <div class="card sandbox-card">
+        <div class="sandbox-header">
+          <h2 class="section-title">PT Sandbox · Quick-Try Stress Tests</h2>
+          <span class="card-header-meta">100% local · zero PHI egress</span>
+        </div>
+        <p class="sandbox-lead">Type any free-text synthetic PT note on the left (precautions auto-detect from Diagnosis), or load one of four realistic free-text checks:</p>
+        <div class="sandbox-grid">${starterBtns}</div>
+      </div>
+    `;
+    return;
+  }
+
   const issues = (result.findings || []).filter((f) => f.tier >= 2);
   if (issues.length === 0) {
     const groundedFinding = (result.findings || []).find(
@@ -1514,7 +1871,6 @@ function renderFindings(result) {
       const hasQuote = typeof f.sourceSpan === 'string' && f.sourceSpan.trim().length > 0;
       const matchesNote =
         f.id !== 'CPT_REMAINDER_TIE' &&
-        f.id !== 'RAG_ABSTAIN' &&
         f.id !== 'UNGROUNDED_CLINICAL_DATA' &&
         f.id !== 'SPECIALTY_SCOPE_NOTICE' &&
         hasQuote &&
@@ -1523,7 +1879,11 @@ function renderFindings(result) {
       if (f.id === 'CPT_REMAINDER_TIE' && result.billing?.hasTie) {
         quoteChip = `<span class="meta-chip tabular">${escapeHtml(formatTieMetaChip(result.billing))}</span>`;
       } else if (f.id === 'RAG_ABSTAIN') {
-        quoteChip = `<span class="meta-chip">${escapeHtml(formatAbstainMetaChip(f.sourceSpan))}</span>`;
+        if (matchesNote) {
+          quoteChip = `<button type="button" class="quote-chip" data-quote="${escapeHtml(f.sourceSpan)}" title="Highlight in visit note"><span class="quote-chip-prefix">In note:</span>“${escapeHtml(truncateSpan(f.sourceSpan))}”</button>`;
+        } else {
+          quoteChip = `<span class="meta-chip">${escapeHtml(formatAbstainMetaChip(f.sourceSpan))}</span>`;
+        }
       } else if (f.id === 'UNGROUNDED_CLINICAL_DATA') {
         quoteChip = `<span class="meta-chip tabular">${escapeHtml(formatUngroundedMetaChip(result.grounding))}</span>`;
       } else if (f.id === 'SPECIALTY_SCOPE_NOTICE') {
@@ -1885,9 +2245,10 @@ function renderVerifiedData(result) {
 
 function renderFooterButtons(result) {
   const chunkCount = result.rag?.chunks?.length || 0;
-  el.openGuidelinesBtn.textContent = result.rag?.abstained
-    ? 'Supporting guidelines · Abstained'
-    : `Supporting guidelines (${chunkCount})`;
+  el.openGuidelinesBtn.textContent =
+    result.rag?.abstained && !isCalmBlankState(result)
+      ? 'Supporting guidelines · Abstained'
+      : `Supporting guidelines (${chunkCount})`;
 
   const valid = Boolean(result.fhirValidation?.valid);
   el.fhirFooterDot.classList.toggle('invalid', !valid);
@@ -2270,6 +2631,13 @@ function renderBriefDrawer() {
           </span>
           <span class="brief-jump-desc">Switches to the Home Health PT rule pack (Day X of 30 reassessment), blocks non-homebound independent driving contradiction (CMS-HH-7-30), and flags vague unskilled wording.</span>
         </button>
+        <button type="button" class="brief-jump-btn" data-brief-jump="__blank__">
+          <span class="brief-jump-title">
+            <span>Blank PT Sandbox · Test with your own free text</span>
+            <span class="brief-jump-arrow">Open sandbox →</span>
+          </span>
+          <span class="brief-jump-desc">Start from scratch with free-text clinical notes, automatic Diagnosis-to-precaution enforcement, and four one-click adversarial stress tests.</span>
+        </button>
       </div>
       <p class="brief-tip">Next: click <strong>Try PHI check</strong> or <strong>Test hallucination catch</strong> above any visit note to watch local PHI blocking and anti-hallucination verification fire live.</p>
     </section>
@@ -2283,7 +2651,7 @@ function renderBriefDrawer() {
       <ul class="brief-list">
         <li><strong>Strict extraction contract:</strong> Any LLM backend only outputs JSON matching <code>extract_clinical_bundle</code>; zero LLM arithmetic and zero autonomous clinical sign-off.</li>
         <li><strong>Auditable rule engines:</strong> Linear-time O(n) 12-category PHI guard (100% Client ↔ Worker parity), ConText negation/temporality scoping, signed verbatim ROM/CPT grounding, CMS 8-Minute Rule &amp; Home Health G-codes, 11 red-flag domains, and side-aware LOINC HL7 FHIR R4 assembly.</li>
-        <li><strong>Non-gameable CI gate:</strong> ${escapeHtml(evalBadge)} (0.0% P0 Safety FNR · 0.0% Negative-Control FPR · 5/5 Mutants Killed · 20/20 Worker/PHI Parity).</li>
+        <li><strong>Non-gameable CI gate:</strong> ${escapeHtml(evalBadge)} (0.0% P0 Safety FNR · 0.0% Negative-Control FPR · 5/5 Mutants Killed · 21/21 Worker/PHI Parity).</li>
       </ul>
     </section>
 
@@ -2561,7 +2929,7 @@ function renderEvalsModal() {
         <div class="eval-kpi-strip">
           <span class="eval-kpi-pill${kpis.safetyFnrPct > 0 ? ' is-alert' : ''}">Safety FNR <strong>${kpis.safetyFnrPct.toFixed(1)}%</strong></span>
           <span class="eval-kpi-pill${kpis.specificityFprPct > 5 ? ' is-alert' : ''}">Specificity FPR <strong>${kpis.specificityFprPct.toFixed(1)}%</strong></span>
-          <span class="eval-kpi-pill"><strong>5/5</strong> Mutants Killed · <strong>20/20</strong> Worker/PHI Parity</span>
+          <span class="eval-kpi-pill"><strong>5/5</strong> Mutants Killed · <strong>21/21</strong> Worker/PHI Parity</span>
         </div>
       </div>
       <div class="eval-summary-actions">
@@ -2793,6 +3161,35 @@ function bindEvents() {
     }
 
     window.clearTimeout(evalTimer);
+
+    if (state.isBlankSandbox) {
+      state.mode = nextMode;
+      state.caseId = BLANK_CASE_VALUE;
+      state.showAllCorpus = false;
+      state.scopeDisclosureOpen = false;
+      state.tieChoiceCode = null;
+      state.tier2Confirmed = false;
+      state.lastTier2Key = '';
+      state.lastSignoffMeta = null;
+      state.lastExtractionOverride = null;
+      state.simulatedHallucinationActive = false;
+      state.simulatedHallucinationMeta = null;
+
+      syncUrlForPack(nextMode, BLANK_CASE_VALUE);
+      renderHallucinationBanner();
+      closeOverridePanel();
+      hideSignoffConfirmed();
+      syncRulePackSelect();
+      populateCaseSelect();
+      el.caseSelect.value = BLANK_CASE_VALUE;
+      syncPocInputs();
+      runEvaluation({
+        useGoldenPreset: false,
+        statusHint: `Switched to ${MODE_LABELS[nextMode] || nextMode} · Blank PT sandbox preserved`,
+      });
+      return;
+    }
+
     syncUrlForPack(nextMode);
 
     if (state.workspaceModifiedFromPreset || !state.caseId) {
@@ -2829,14 +3226,18 @@ function bindEvents() {
 
   el.caseSelect.addEventListener('change', (e) => {
     if (e.target.value === CUSTOM_CASE_VALUE) return;
+    if (e.target.value === BLANK_CASE_VALUE) {
+      loadBlankSandbox({ mode: state.mode, openPoc: true, syncUrl: true });
+      el.noteTextarea.focus();
+      return;
+    }
     loadCase(e.target.value);
     syncUrlForPack(state.mode, state.caseId);
   });
 
   el.pocEditBtn.addEventListener('click', () => {
-    const isOpen = el.pocForm.classList.toggle('open');
-    el.pocEditBtn.setAttribute('aria-expanded', String(isOpen));
-    el.pocEditBtn.textContent = isOpen ? 'Done' : 'Edit';
+    const isOpen = !el.pocForm.classList.contains('open');
+    setPocFormOpen(isOpen);
   });
 
   const onPocChange = () => {
@@ -2849,10 +3250,21 @@ function bindEvents() {
     } else {
       state.pocContext.visitsSinceProgressNote = cleanVal;
     }
-    state.pocContext.activePrecautions = el.pocPrecautions.value
+    const { chipTokens } = splitPrecautionsForUi(state.pocContext.activePrecautions);
+    const customTokens = el.pocPrecautions.value
       .split(',')
       .map((s) => s.trim())
       .filter(Boolean);
+    const seen = new Set();
+    const merged = [];
+    for (const token of [...chipTokens, ...customTokens]) {
+      const low = token.toLowerCase();
+      if (!seen.has(low)) {
+        seen.add(low);
+        merged.push(token);
+      }
+    }
+    state.pocContext.activePrecautions = merged;
     state.pocContext.diagnosis = el.pocDiagnosis.value.trim();
 
     state.tier2Confirmed = false;
@@ -2861,6 +3273,7 @@ function bindEvents() {
     state.simulatedHallucinationMeta = null;
     state.noteEditedSinceLoad = true;
     state.workspaceModifiedFromPreset = true;
+    renderPrecautionChips();
     renderPocSummary();
     renderHallucinationBanner();
     hideSignoffConfirmed();
@@ -2871,6 +3284,45 @@ function bindEvents() {
     input.addEventListener('input', onPocChange);
     input.addEventListener('change', onPocChange);
   });
+
+  if (el.pocPrecautionChips) {
+    el.pocPrecautionChips.addEventListener('click', (e) => {
+      const chipBtn = e.target.closest('[data-precaution-chip]');
+      if (!chipBtn) return;
+      const chipKey = chipBtn.getAttribute('data-precaution-chip');
+      const def = PRECAUTION_CHIP_DEFS.find((d) => d.key === chipKey);
+      if (!def) return;
+
+      const groupKeys = new Set([def.key, ...def.aliases]);
+      const current = Array.isArray(state.pocContext.activePrecautions)
+        ? [...state.pocContext.activePrecautions]
+        : [];
+      const isSelected = current.some((t) => groupKeys.has(String(t ?? '').trim().toLowerCase()));
+
+      state.pocContext.activePrecautions = isSelected
+        ? current.filter((t) => !groupKeys.has(String(t ?? '').trim().toLowerCase()))
+        : [...current, def.key];
+
+      state.tier2Confirmed = false;
+      state.lastSignoffMeta = null;
+      state.simulatedHallucinationActive = false;
+      state.simulatedHallucinationMeta = null;
+      state.noteEditedSinceLoad = true;
+      state.workspaceModifiedFromPreset = true;
+      renderPrecautionChips();
+      renderPocSummary();
+      renderHallucinationBanner();
+      hideSignoffConfirmed();
+      runEvaluation({ useGoldenPreset: false });
+    });
+  }
+
+  if (el.newBlankNoteBtn) {
+    el.newBlankNoteBtn.addEventListener('click', () => {
+      loadBlankSandbox({ mode: state.mode, openPoc: true, syncUrl: true });
+      el.noteTextarea.focus();
+    });
+  }
 
   el.noteTextarea.addEventListener('input', () => {
     state.tier2Confirmed = false;
@@ -2897,6 +3349,11 @@ function bindEvents() {
   });
 
   el.resetSampleBtn.addEventListener('click', () => {
+    if (state.isBlankSandbox) {
+      loadBlankSandbox({ mode: state.mode, openPoc: true, syncUrl: false });
+      el.noteTextarea.focus();
+      return;
+    }
     const targetId = state.caseId || getDefaultCaseForMode(state.mode)?.id;
     if (targetId) loadCase(targetId);
   });
@@ -3078,10 +3535,21 @@ function bindEvents() {
       redactActivePhi();
       return;
     }
+    const sandboxStarterBtn = e.target.closest('[data-sandbox-starter]');
+    if (sandboxStarterBtn) {
+      const starterId = sandboxStarterBtn.getAttribute('data-sandbox-starter');
+      if (starterId) loadSandboxStarter(starterId);
+      return;
+    }
     const briefJumpBtn = e.target.closest('[data-brief-jump]');
     if (briefJumpBtn) {
       const targetCaseId = briefJumpBtn.getAttribute('data-brief-jump');
       closeAllOverlays({ restoreFocus: false });
+      if (targetCaseId === BLANK_CASE_VALUE) {
+        loadBlankSandbox({ mode: state.mode, openPoc: true, syncUrl: true });
+        if (el.noteTextarea) el.noteTextarea.focus();
+        return;
+      }
       if (targetCaseId) {
         loadCase(targetCaseId);
         syncUrlForPack(state.mode, state.caseId);
@@ -3246,7 +3714,9 @@ async function init() {
     syncRulePackSelect();
     populateCaseSelect();
 
-    if (initialTarget.caseId) {
+    if (initialTarget.caseId === BLANK_CASE_VALUE) {
+      loadBlankSandbox({ mode: initialTarget.mode, openPoc: true, syncUrl: false });
+    } else if (initialTarget.caseId) {
       loadCase(initialTarget.caseId);
     }
   } catch (err) {

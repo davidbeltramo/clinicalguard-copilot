@@ -439,10 +439,22 @@ const RANGE_ARC_RE = new RegExp(
   'gi'
 );
 
-// Pass 2D: Extension lack / lag ("Right knee extension lack of 5 deg")
+// Pass 2C-unitless: Unitless AAOS range-arc ONLY when AROM/PROM/AAROM/ROM is explicit ("R knee AROM 5-110")
+const RANGE_ARC_EXPLICIT_ROM_RE = new RegExp(
+  `\\b(?:(${SIDE_PAT})\\s+)?(${JOINT_PAT})(?:\\s+(?:active|passive))?\\s+(?:AROM|PROM|AAROM|ROM)` +
+    `\\s*[:=]?\\s*([+-]?\\d{1,2})\\s*(?:-|to)\\s*(\\d{2,3})(?![\\d/%°]|\\s*(?:deg|lbs?|kg|mins?|minutes?|secs?|seconds?|ft|cm|mm|in|inch|reps?|sets?|x\\s*\\d|yo|wks?|weeks?|days?|months?|years?|steps?))\\b`,
+  'gi'
+);
+
+// Pass 2D: Extension lack / lag ("Right knee extension lack of 5 deg", "R knee lacks 5 deg extension")
 const EXT_LAG_RE = new RegExp(
   `\\b(?:(${SIDE_PAT})\\s+)?(?:(${JOINT_PAT})\\s+)?(?:(?:active|passive)\\s+)?ext(?:ension)?` +
     `\\s+(?:lack|lag|deficit)\\s+(?:of\\s+)?(\\d{1,2})\\s*(?:°|deg(?:rees?)?\\b)`,
+  'gi'
+);
+
+const LACKS_EXT_RE = new RegExp(
+  `\\b(?:(${SIDE_PAT})\\s+)?(${JOINT_PAT})\\s+(?:lacks?|missing|short)\\s+(\\d{1,2})\\s*(?:°|deg(?:rees?)?\\b)\\s+(?:(?:of\\s+)?(?:full\\s+|terminal\\s+)?)?(?:(?:active|passive)\\s+)?ext(?:ension)?\\b`,
   'gi'
 );
 
@@ -462,13 +474,34 @@ const DIR_AFTER_RE = new RegExp(
   'gi'
 );
 
-// Pass 3C: Standard single-plane ROM with explicit deg/° unit
+// Pass 3C: Standard single-plane ROM with explicit deg/° unit (supports copula "is/was" & non-extension spaced dash "flexion - 105 deg")
 const SINGLE_PLANE_UNIT_RE = new RegExp(
   `\\b(?:(${SIDE_PAT})\\s+)?(?:(${JOINT_PAT})\\s+)?(${MOD_PAT})(${PLANE_PAT})` +
-    `(?:\\s+(?:AROM|PROM|AAROM|ROM|SLR))?\\s*(?:(?:measured\\s+)?(?:to|at|of)|[:=])?\\s*` +
+    `(?:\\s+(?:AROM|PROM|AAROM|ROM|SLR))?\\s*(?:(?:measured\\s+)?(?:to|at|of)|is|was|reaches?|limited\\s+to|[:=]|([ \\t]+-[ \\t]+))?\\s*` +
     `([+-]?\\d{1,3})\\s*(?:°|deg(?:rees?)?\\b)`,
   'gi'
 );
+
+// Pass 3C-verb: Past-participle / verb-form ROM ("R hip flexed to 120 deg", "L knee extended to -5 deg")
+const VERB_FORM_ROM_RE = new RegExp(
+  `\\b(?:(${SIDE_PAT})\\s+)?(${JOINT_PAT})\\s+(?:(?:actively|passively)\\s+)?` +
+    `(flexed|extended|abducted|adducted|dorsiflexed|plantarflexed|elevated|internally\\s+rotated|externally\\s+rotated|rotated)` +
+    `\\s+(?:to|at)\\s+([+-]?\\d{1,3})\\s*(?:°|deg(?:rees?)?\\b)`,
+  'gi'
+);
+
+const VERB_TO_PLANE = Object.freeze({
+  flexed: 'flexion',
+  extended: 'extension',
+  abducted: 'abduction',
+  adducted: 'adduction',
+  dorsiflexed: 'dorsiflexion',
+  plantarflexed: 'plantarflexion',
+  elevated: 'elevation',
+  'internally rotated': 'internal rotation',
+  'externally rotated': 'external rotation',
+  rotated: 'rotation',
+});
 
 // Pass 3D: Unitless multi-plane shorthand in explicit ROM/slash clause ("L hip IR 20 / ER 45")
 const SINGLE_PLANE_UNITLESS_RE = new RegExp(
@@ -477,10 +510,29 @@ const SINGLE_PLANE_UNITLESS_RE = new RegExp(
   'gi'
 );
 
+// Pass 3F: Degree-first & Joint-Deg-Plane ROM
+// 3F-1: "120 deg R hip flexion", "120° right hip flex", "-5 deg L knee ext", "115 degrees of hip flexion"
+const DEG_FIRST_STANDARD_RE = new RegExp(
+  `(?<![\\d.])([+-]?\\d{1,3})\\s*(?:°|deg(?:rees?)?\\b)\\s+(?:of\\s+)?(?:(${SIDE_PAT})\\s+)?(${JOINT_PAT})\\s+(${MOD_PAT})(${PLANE_PAT})\\b`,
+  'gi'
+);
+
+// 3F-2: "115 degrees of flexion R hip", "110° of active flexion at the right knee"
+const DEG_FIRST_OF_PLANE_JOINT_RE = new RegExp(
+  `(?<![\\d.])([+-]?\\d{1,3})\\s*(?:°|deg(?:rees?)?\\b)\\s+(?:of\\s+)?(${MOD_PAT})(${PLANE_PAT})(?:\\s+(?:at|in|of)(?:\\s+the)?|\\s+)(?:(${SIDE_PAT})\\s+)?(${JOINT_PAT})\\b`,
+  'gi'
+);
+
+// 3F-3: "R hip 120 deg flexion", "Right knee AROM 105° of flexion"
+const JOINT_DEG_PLANE_RE = new RegExp(
+  `\\b(?:(${SIDE_PAT})\\s+)?(${JOINT_PAT})\\s+(?:(?:active|passive)\\s+)?(?:(?:AROM|PROM|AAROM|ROM)\\s+)?(?:[:=]|is|was|at|to)?\\s*([+-]?\\d{1,3})\\s*(?:°|deg(?:rees?)?\\b)\\s+(?:of\\s+)?(${PLANE_PAT})\\b`,
+  'gi'
+);
+
 // Pass 3E: Joint + ROM-type before degrees ("RUE PROM 135 deg", "R knee ROM 105°")
 const ROM_FIRST_RE = new RegExp(
   `\\b(?:(${SIDE_PAT})\\s+)?(?:(${JOINT_PAT})\\s+)?(?:(active|passive)\\s+)?(AROM|PROM|AAROM|ROM)` +
-    `\\s*(?:[:=]|to|at|of)?\\s*([+-]?\\d{1,3})\\s*(?:°|deg(?:rees?)?\\b)`,
+    `\\s*(?:[:=]|to|at|of|is|was)?\\s*([+-]?\\d{1,3})\\s*(?:°|deg(?:rees?)?\\b)`,
   'gi'
 );
 
@@ -655,8 +707,16 @@ export function extractStructuredRom(parsedDoc) {
     results.push(out);
   };
 
+  // Scan Subjective as a fallback ONLY when Objective section is empty (Decision A4)
+  const hasObjectiveSection = internalSegments.some(
+    (s) => s.section === 'objective' && s.text.trim().length > 0
+  );
+
   for (const seg of internalSegments) {
-    if (seg.section !== 'objective' && seg.section !== 'unlabeled') continue;
+    const allowSubjectiveFallback = !hasObjectiveSection && seg.section === 'subjective';
+    if (seg.section !== 'objective' && seg.section !== 'unlabeled' && !allowSubjectiveFallback) {
+      continue;
+    }
 
     const clauses = splitCleanClausesWithOffsets(seg.text, seg.cleanStart);
     for (const clause of clauses) {
@@ -868,9 +928,60 @@ export function extractStructuredRom(parsedDoc) {
           });
         }
 
-        // --- PASS 2D: Extension lack / lag ("Right knee extension lack of 5 deg") ---
+        // --- PASS 2C-unitless: Unitless AAOS range-arc when AROM/PROM/ROM is explicit ("R knee AROM 5-110") ---
+        RANGE_ARC_EXPLICIT_ROM_RE.lastIndex = 0;
+        while ((m = RANGE_ARC_EXPLICIT_ROM_RE.exec(cText)) !== null) {
+          if (isRangeConsumed(consumed, m.index, m.index + m[0].length)) continue;
+          const rawStartDeg = Number(m[3]);
+          const endDeg = Number(m[4]);
+          if (!isValidDeg(rawStartDeg) || !isValidDeg(endDeg) || isProhibitedBefore(cText, m.index)) continue;
+          markConsumed(consumed, m.index, m.index + m[0].length);
+          const isKnee = /\bknee\b/i.test(m[2]);
+          const extDeg = isKnee && rawStartDeg > 0 ? -rawStartDeg : rawStartDeg;
+          const quote = quoteFor(m.index, m.index + m[0].length);
+          rawMatches.push({
+            start: m.index,
+            sideText: (m[1] || '').trim(),
+            jointText: m[2].trim(),
+            modText: '',
+            planeText: 'extension',
+            degrees: extDeg,
+            source_quote: quote,
+            method: numericMethod,
+          });
+          rawMatches.push({
+            start: m.index + 1,
+            sideText: (m[1] || '').trim(),
+            jointText: m[2].trim(),
+            modText: '',
+            planeText: 'flexion',
+            degrees: endDeg,
+            source_quote: quote,
+            method: numericMethod,
+          });
+        }
+
+        // --- PASS 2D: Extension lack / lag ("Right knee extension lack of 5 deg", "R knee lacks 5 deg extension") ---
         EXT_LAG_RE.lastIndex = 0;
         while ((m = EXT_LAG_RE.exec(cText)) !== null) {
+          if (isRangeConsumed(consumed, m.index, m.index + m[0].length)) continue;
+          const lag = Number(m[3]);
+          if (!isValidDeg(-lag) || isProhibitedBefore(cText, m.index)) continue;
+          markConsumed(consumed, m.index, m.index + m[0].length);
+          rawMatches.push({
+            start: m.index,
+            sideText: (m[1] || '').trim(),
+            jointText: (m[2] || '').trim(),
+            modText: '',
+            planeText: 'extension',
+            degrees: -Math.abs(lag),
+            source_quote: quoteFor(m.index, m.index + m[0].length),
+            method: numericMethod,
+          });
+        }
+
+        LACKS_EXT_RE.lastIndex = 0;
+        while ((m = LACKS_EXT_RE.exec(cText)) !== null) {
           if (isRangeConsumed(consumed, m.index, m.index + m[0].length)) continue;
           const lag = Number(m[3]);
           if (!isValidDeg(-lag) || isProhibitedBefore(cText, m.index)) continue;
@@ -965,10 +1076,16 @@ export function extractStructuredRom(parsedDoc) {
         SINGLE_PLANE_UNIT_RE.lastIndex = 0;
         while ((m = SINGLE_PLANE_UNIT_RE.exec(cText)) !== null) {
           if (isRangeConsumed(consumed, m.index, m.index + m[0].length)) continue;
-          const deg = Number(m[5]);
+          const spacedDashSep = Boolean(m[5]);
+          const plane = m[4].trim();
+          let deg = Number(m[6]);
+          // Preserve spaced minus on extension deficits ("R knee extension - 10 deg" -> -10),
+          // while treating spaced dash on non-extension planes ("R knee flexion - 105 deg") as a punctuation separator.
+          if (spacedDashSep && /^ext(?:ension)?$/i.test(plane) && deg > 0) {
+            deg = -deg;
+          }
           if (!isValidDeg(deg) || isProhibitedBefore(cText, m.index)) continue;
           // Guard generic "add" or "elevation" without joint/ROM context
-          const plane = m[4].trim();
           if (/^elevation$/i.test(plane) && !m[2] && !m[3]) continue;
           markConsumed(consumed, m.index, m.index + m[0].length);
           rawMatches.push({
@@ -977,6 +1094,82 @@ export function extractStructuredRom(parsedDoc) {
             jointText: (m[2] || '').trim(),
             modText: (m[3] || '').trim(),
             planeText: plane,
+            degrees: deg,
+            source_quote: quoteFor(m.index, m.index + m[0].length),
+            method: numericMethod,
+          });
+        }
+
+        // --- PASS 3C-verb: Verb-form ROM ("R hip flexed to 120 deg", "L knee extended to -5 deg") ---
+        VERB_FORM_ROM_RE.lastIndex = 0;
+        while ((m = VERB_FORM_ROM_RE.exec(cText)) !== null) {
+          if (isRangeConsumed(consumed, m.index, m.index + m[0].length)) continue;
+          const deg = Number(m[4]);
+          if (!isValidDeg(deg) || isProhibitedBefore(cText, m.index)) continue;
+          const verbKey = m[3].toLowerCase().replace(/\s+/g, ' ').trim();
+          const plane = VERB_TO_PLANE[verbKey] || verbKey;
+          markConsumed(consumed, m.index, m.index + m[0].length);
+          rawMatches.push({
+            start: m.index,
+            sideText: (m[1] || '').trim(),
+            jointText: (m[2] || '').trim(),
+            modText: '',
+            planeText: plane,
+            degrees: deg,
+            source_quote: quoteFor(m.index, m.index + m[0].length),
+            method: numericMethod,
+          });
+        }
+
+        // --- PASS 3F: Degree-first & Joint-Deg-Plane ROM (runs before Pass 3E so trailing plane is captured) ---
+        DEG_FIRST_STANDARD_RE.lastIndex = 0;
+        while ((m = DEG_FIRST_STANDARD_RE.exec(cText)) !== null) {
+          if (isRangeConsumed(consumed, m.index, m.index + m[0].length)) continue;
+          const deg = Number(m[1]);
+          if (!isValidDeg(deg) || isProhibitedBefore(cText, m.index)) continue;
+          markConsumed(consumed, m.index, m.index + m[0].length);
+          rawMatches.push({
+            start: m.index,
+            sideText: (m[2] || '').trim(),
+            jointText: (m[3] || '').trim(),
+            modText: (m[4] || '').trim(),
+            planeText: m[5].trim(),
+            degrees: deg,
+            source_quote: quoteFor(m.index, m.index + m[0].length),
+            method: numericMethod,
+          });
+        }
+
+        DEG_FIRST_OF_PLANE_JOINT_RE.lastIndex = 0;
+        while ((m = DEG_FIRST_OF_PLANE_JOINT_RE.exec(cText)) !== null) {
+          if (isRangeConsumed(consumed, m.index, m.index + m[0].length)) continue;
+          const deg = Number(m[1]);
+          if (!isValidDeg(deg) || isProhibitedBefore(cText, m.index)) continue;
+          markConsumed(consumed, m.index, m.index + m[0].length);
+          rawMatches.push({
+            start: m.index,
+            sideText: (m[4] || '').trim(),
+            jointText: (m[5] || '').trim(),
+            modText: (m[2] || '').trim(),
+            planeText: m[3].trim(),
+            degrees: deg,
+            source_quote: quoteFor(m.index, m.index + m[0].length),
+            method: numericMethod,
+          });
+        }
+
+        JOINT_DEG_PLANE_RE.lastIndex = 0;
+        while ((m = JOINT_DEG_PLANE_RE.exec(cText)) !== null) {
+          if (isRangeConsumed(consumed, m.index, m.index + m[0].length)) continue;
+          const deg = Number(m[3]);
+          if (!isValidDeg(deg) || isProhibitedBefore(cText, m.index)) continue;
+          markConsumed(consumed, m.index, m.index + m[0].length);
+          rawMatches.push({
+            start: m.index,
+            sideText: (m[1] || '').trim(),
+            jointText: (m[2] || '').trim(),
+            modText: '',
+            planeText: m[4].trim(),
             degrees: deg,
             source_quote: quoteFor(m.index, m.index + m[0].length),
             method: numericMethod,

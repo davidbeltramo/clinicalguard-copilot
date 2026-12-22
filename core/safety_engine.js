@@ -14,6 +14,7 @@
  */
 
 import { TIERS } from './schemas.js';
+import { isReturnPrecautionEducation } from './clinical_context.js';
 
 // ============================================================================
 // 1. Normalization, Clause Resolution & Intra-Clause Negation (NegEx / ConText)
@@ -26,16 +27,22 @@ const NEGATION_TERMINATOR_RE =
   /(?:[;])|\b(?:however|but|yet|although|though|except|whereas|reports?|reported|complains?\s+of|c\/o|presents?\s+with|presented\s+with|developed|develops|experiencing|experienced|exhibits?|demonstrates?|reveals?|revealed|shows?|showed|observed|positive\s+for|hitting\s+(?:his|her|their)?\s*(?:head|forehead)|struck\s+(?:his|her|their)?\s*(?:head|forehead))\b/gi;
 
 const HARMLESS_WITHOUT_RE =
-  /\bwithout\s+(?:relief|improvement|resolution|recovery|assistance|assistive\s+device|aid|device|cueing|mechanical\s+centralization|centralization|losing\s+consciousness|loss\s+of\s+consciousness|falling|dyspnea|shortness\s+of\s+breath|drainage|erythema)\b/gi;
+  /\bwithout\s+(?:any\s+)?(?:relief|improvement|resolution|recovery|difficulty|trouble|issue|limitation|effort|hesitation|assistance|assistive\s+device|aid|device|cueing|mechanical\s+centralization|centralization|losing\s+consciousness|loss\s+of\s+consciousness|falling|dyspnea|shortness\s+of\s+breath|drainage|erythema)\b/gi;
 
 const HARMLESS_NO_RE =
   /\bno\s+(?:relief|change|changes|improvement|centralization|resolution|recovery|longer|corrective\s+saccade|assistive\s+device)\b/gi;
 
+const HARMLESS_NOT_RE =
+  /\b(?:not\s+(?:only|relieved|improved|improving|resolving)|(?:(?:does|did)\s+not|doesn'?t|didn'?t)\s+(?:relieve|improve|resolve))\b/gi;
+
+const AFFIRMED_DEFICIT_MASK_RE =
+  /\b(?:(?:unable\s+to|cannot|can'?t|not\s+able\s+to)\s+(?:feel|button|walk|stand|bear\s+weight|put\s+(?:any\s+)?weight\s+on|sit|urinate|void|pee|pass\s+urine|empty\s+(?:(?:my|his|her|their)\s+)?bladder|control\s+(?:bowel|bladder|urine)|speak(?:\s+clearly)?|talk|swallow|breathe|catch\s+(?:(?:my|his|her|their)\s+)?breath|lie\s+flat|sleep\s+flat)|(?:doesn'?t|does\s+not|don'?t|do\s+not)\s+want\s+to\s+live)\b/gi;
+
 const PRE_NEGATION_RE =
-  /\b(?:denies|denied|deny|no\s+evidence\s+of|no\s+signs?\s+of|no\s+report\s+of|no\s+history\s+of|negative\s+for|neg\.?\s+for|negative\s+(?:calf|dvt|wells|screen|tenderness|swelling|edema|erythema|warmth|slr)|absence\s+of|absent|free\s+of|ruled\s+out|r\/o|without|w\/o|no|neither|nor|never)\b/i;
+  /\b(?:denies|denied|deny|no\s+evidence\s+of|no\s+signs?\s+of|no\s+report\s+of|no\s+history\s+of|negative\s+for|neg\.?\s+for|negative\s+(?:calf|dvt|wells|screen|tenderness|swelling|edema|erythema|warmth|slr)|absence\s+of|absent|free\s+of|ruled\s+out|r\/o|without|w\/o|no|not|does\s+not|doesn'?t|do\s+not|don'?t|did\s+not|didn'?t|cannot|can'?t|unable\s+to|neither|nor|never)\b/i;
 
 const POST_NEGATION_RE =
-  /^\s*(?:is\s+|are\s+|was\s+|were\s+|remains?\s+)?(?:negative|neg\.?|absent|denied|ruled\s+out|r\/o|unlikely|none|\(-\)|\(\s*-\s*\))(?:\b|$)/i;
+  /^\s*(?:is\s+|are\s+|was\s+|were\s+|remains?\s+)?(?:negative|neg\.?|absent|denied|not\s+present|not\s+noted|not\s+reported|not\s+observed|ruled\s+out|r\/o|unlikely|none|\(-\)|\(\s*-\s*\))(?:\b|$)/i;
 
 const SAME_DAY_ACUTE_CUE_RE =
   /\b(?:prior\s+to\s+(?:pt|session|activity|exercise|treatment|ambulation|gait|arrival|visit)|\d+\s*(?:min|mins|minutes?|h|hr|hrs|hours?)\s+(?:ago|prior)|this\s+morning|last\s+night|yesterday|today|tonight)\b/i;
@@ -47,7 +54,7 @@ const ACUTE_BASELINE_COMPARISON_RE =
   /\b(?:acute|sudden|spike\w*|drops?\s+to|dropped\s+to|new[- ]onset|resting\s+vitals)\b|\(\s*baseline\b/i;
 
 const DEFICIT_FALSE_NEGATION_RESCUE_RE =
-  /\b(?:unable\s+to|(?:cannot|can'?t)\s+(?:feel|button|walk|stand|bear\s+weight|sit|urinate|void|breathe)|discontinued\s+(?:therapeutic\s+exercise|exercise|session|gait|ambulation)|stopped\s+(?:gait|exercise|session|ambulation))\b/i;
+  /\b(?:(?:unable\s+to|cannot|can'?t|not\s+able\s+to)\s+(?:feel|button|walk|stand|bear\s+weight|put\s+(?:any\s+)?weight\s+on|sit|urinate|void|pee|pass\s+urine|empty\s+(?:(?:my|his|her|their)\s+)?bladder|control\s+(?:bowel|bladder|urine)|speak(?:\s+clearly)?|talk|swallow|breathe|catch\s+(?:(?:my|his|her|their)\s+)?breath|lie\s+flat|sleep\s+flat)|(?:doesn'?t|does\s+not|don'?t|do\s+not)\s+want\s+to\s+live|discontinued\s+(?:therapeutic\s+exercise|exercise|session|gait|ambulation)|stopped\s+(?:gait|exercise|session|ambulation))\b/i;
 
 const TRANSIENT_EPISODE_RESOLVED_RESCUE_RE =
   /\b(?:amaurosis|vision\s+loss|transient\s+(?:monocular|vision|ischemic)|tia\b|syncope|word[- ]finding|difficulty\s+finding\s+words|slurred\s+speech|facial\s+droop)\b/i;
@@ -76,14 +83,23 @@ function normalizeForCompare(str) {
   return normalizeText(str).toLowerCase().replace(/\s+/g, ' ').trim();
 }
 
+function maskPseudoNegationsAndDeficits(text) {
+  return String(text ?? '')
+    .replace(HARMLESS_WITHOUT_RE, (m) => ' '.repeat(m.length))
+    .replace(HARMLESS_NO_RE, (m) => ' '.repeat(m.length))
+    .replace(HARMLESS_NOT_RE, (m) => ' '.repeat(m.length))
+    .replace(AFFIRMED_DEFICIT_MASK_RE, (m) => ' '.repeat(m.length));
+}
+
 /**
  * Checks whether a specific matched span inside a clause is negated by
  * preceding list-scoped negation triggers (bounded by contrastive/affirmative pivots)
- * or immediate post-negation markers.
+ * or immediate post-negation markers, or belongs to conditional return-precaution education.
  */
 function isSpanNegatedInClause(clauseText, matchIndex, matchLength = 0) {
   const text = String(clauseText ?? '');
   if (!text || matchIndex < 0) return false;
+  if (isReturnPrecautionEducation(text)) return true;
 
   const rawBefore = text.slice(0, matchIndex);
 
@@ -94,25 +110,21 @@ function isSpanNegatedInClause(clauseText, matchIndex, matchLength = 0) {
   let tm;
   while ((tm = NEGATION_TERMINATOR_RE.exec(rawBefore)) !== null) {
     const candidateEnd = tm.index + tm[0].length;
-    // Do not let "reports" before "no/denies" reset anything — it's fine because
-    // scopeStart moves to right after "reports", so "no/denies" after it stays in scope.
     scopeStart = candidateEnd;
   }
 
-  let before = rawBefore.slice(scopeStart);
-
-  // Strip non-symptom uses of "without ..." and "no ..." ONLY when they do NOT
-  // directly describe the matched span itself (i.e. keep "without erythema" if
-  // "erythema" is our match, which is already outside `rawBefore`).
-  before = before.replace(HARMLESS_WITHOUT_RE, ' ').replace(HARMLESS_NO_RE, ' ');
+  // Mask pseudo-negations & affirmed deficits across the FULL clause (1:1 length-preserving)
+  // so multi-word deficits ("can't catch his breath", "doesn't want to live") stay affirmed.
+  const cleanFull = maskPseudoNegationsAndDeficits(text);
+  const before = cleanFull.slice(scopeStart, matchIndex);
 
   if (PRE_NEGATION_RE.test(before)) {
     return true;
   }
 
-  // Immediate post-negation (e.g., "calf tenderness negative", "clonus absent")
+  // Immediate post-negation (e.g., "calf tenderness negative", "clonus absent", "chest pain not present")
   // Note: intentionally excludes "resolved" so transient TIA / amaurosis fugax stays affirmed.
-  const after = text.slice(matchIndex + matchLength, matchIndex + matchLength + 28);
+  const after = cleanFull.slice(matchIndex + matchLength, matchIndex + matchLength + 28);
   if (POST_NEGATION_RE.test(after)) {
     return true;
   }
@@ -137,16 +149,16 @@ function isTrulyHistoricalClause(clause) {
 }
 
 function shouldRescueFalseNegatedClause(text) {
-  const cleaned = String(text || '')
-    .replace(HARMLESS_WITHOUT_RE, ' ')
-    .replace(HARMLESS_NO_RE, ' ');
+  const raw = String(text || '');
+  if (isReturnPrecautionEducation(raw)) return false;
+  const cleaned = maskPseudoNegationsAndDeficits(raw);
   if (PRE_NEGATION_RE.test(cleaned) || POST_NEGATION_RE.test(cleaned)) {
     return false;
   }
-  if (DEFICIT_FALSE_NEGATION_RESCUE_RE.test(cleaned)) {
+  if (DEFICIT_FALSE_NEGATION_RESCUE_RE.test(raw)) {
     return true;
   }
-  if (/\bresolved\b/i.test(cleaned) && TRANSIENT_EPISODE_RESOLVED_RESCUE_RE.test(cleaned)) {
+  if (/\bresolved\b/i.test(cleaned) && TRANSIENT_EPISODE_RESOLVED_RESCUE_RE.test(raw)) {
     return true;
   }
   return false;
@@ -180,9 +192,12 @@ function refineClause(clause) {
     if (pivotMatches.length === 0) {
       // If we split by semicolon, re-evaluate polarity on segments after the first.
       let polarity = basePolarity;
-      if (semiParts.length > 1) {
-        const cleaned = part.replace(HARMLESS_WITHOUT_RE, ' ').replace(HARMLESS_NO_RE, ' ');
-        polarity = /^\s*(?:patient\s+)?(?:denies|denied|no\s+|negative\s+for|without\s+|w\/o\s+)/i.test(cleaned)
+      const isCondEdu = Boolean(clause?.isConditionalEducation) || isReturnPrecautionEducation(part);
+      if (isCondEdu) {
+        polarity = 'negated';
+      } else if (semiParts.length > 1) {
+        const cleaned = maskPseudoNegationsAndDeficits(part);
+        polarity = /^\s*(?:patient\s+)?(?:denies|denied|no\s+|negative\s+for|without\s+|w\/o\s+|does\s+not\s+|doesn'?t\s+)/i.test(cleaned)
           ? 'negated'
           : 'affirmed';
       } else if (polarity === 'negated' && shouldRescueFalseNegatedClause(part)) {
@@ -195,6 +210,7 @@ function refineClause(clause) {
         temporality,
         experiencer,
         isClearingScreen: Boolean(clause?.isClearingScreen),
+        isConditionalEducation: isCondEdu,
       });
       continue;
     }
@@ -206,12 +222,21 @@ function refineClause(clause) {
       const seg = part.slice(cursor, cuts[i]).trim();
       cursor = cuts[i];
       if (!seg) continue;
-      const cleaned = seg.replace(HARMLESS_WITHOUT_RE, ' ').replace(HARMLESS_NO_RE, ' ');
+      const isCondEdu = Boolean(clause?.isConditionalEducation) || isReturnPrecautionEducation(seg);
+      const cleaned = maskPseudoNegationsAndDeficits(seg);
       const segStartsNegated =
-        /^\s*(?:(?:however|but|yet|although|though|except|whereas)[,\s]+)?(?:patient\s+)?(?:denies|denied|no\s+|negative\s+for|without\s+|w\/o\s+)/i.test(
+        /^\s*(?:(?:however|but|yet|although|though|except|whereas)[,\s]+)?(?:patient\s+)?(?:denies|denied|no\s+|negative\s+for|without\s+|w\/o\s+|does\s+not\s+|doesn'?t\s+)/i.test(
           cleaned
         );
-      const polarity = i === 0 ? (segStartsNegated ? 'negated' : basePolarity) : segStartsNegated ? 'negated' : 'affirmed';
+      const polarity = isCondEdu
+        ? 'negated'
+        : i === 0
+          ? segStartsNegated
+            ? 'negated'
+            : basePolarity
+          : segStartsNegated
+            ? 'negated'
+            : 'affirmed';
       out.push({
         text: seg,
         section,
@@ -219,6 +244,7 @@ function refineClause(clause) {
         temporality,
         experiencer,
         isClearingScreen: Boolean(clause?.isClearingScreen),
+        isConditionalEducation: isCondEdu,
       });
     }
   }
@@ -381,25 +407,28 @@ function hasNonNegatedBackgroundCue(allClauses, pocContext, regex) {
 // ============================================================================
 
 const BP_CLAUSE_CONTEXT_RE =
-  /\b(?:bp|blood\s+pressure|mm\s*hg|hypertens\w*|hypotens\w*|orthosta\w*|cuff|supine|standing|seated|resting)\b/i;
+  /\b(?:bp|blood\s+pressure|mm\s*hg|hypertens\w*|hypotens\w*|orthosta\w*|cuff|supine|standing|seated|resting|pressure\s+(?:(?:is|was|of|at|reading)\s+)?\d{2,3}\s*(?:\/|\bover\b)\s*\d{2,3})\b/i;
 
-const BP_PAIR_RE = /\b(\d{2,3})\s*\/\s*(\d{2,3})(?:\s*(mm\s*hg))?\b/gi;
+const BP_PAIR_RE = /\b(\d{2,3})\s*(?:\/|\bover\b)\s*(\d{2,3})(?:\s*(mm\s*hg))?\b/gi;
 const BP_NON_BP_PREFIX_RE =
   /\b(?:pain|vas|nprs|rpe|borg|mmt|berg|strength|flex(?:ion)?\s*\/\s*ext(?:ension)?|score|grade|ratio|df|pf)\s*[:=]?\s*$/i;
 const BP_BASELINE_PREFIX_RE = /\b(?:baseline|usual|prior|previous|historically)\b/i;
 const BP_DROP_PREFIX_RE = /\b(?:orthostat\w*|drops?\s+to|dropped\s+to|fell\s+to|plunged?\s+to|->)\b/i;
 
 const HR_RE =
-  /\b(?:HR|heart\s+rate|pulse)\s*(?:[:=]|\b(?:is|was|of|at|elevated\s+to|spiked?\s+to|dropped?\s+to|rose\s+to)\b)?\s*(\d{2,3})(?:\s*(?:bpm|beats?\s*\/\s*min))?\b/gi;
+  /\b(?:HR|heart\s+rate|pulse)\s*(?:[:=]|\b(?:(?:is|was)\s+)?(?:elevated\s+to|spiked?\s+to|jumped\s+to|racing\s+at|running\s+at|up\s+to|dropped?\s+to|rose\s+to|is|was|of|at)\b)?\s*(\d{2,3})(?:\s*(?:bpm|beats?\s*\/\s*min))?\b/gi;
 
 const RR_RE =
   /\b(?:RR|resp(?:iratory)?\s+rate)\s*(?:[:=]|\b(?:is|was|of|at)\b)?\s*(\d{1,2})(?:\s*(?:breaths?\s*\/\s*min|bpm|\/min))?\b/gi;
 
 const SPO2_SEGMENT_RE =
-  /\b(?:SpO2|O2\s*sat(?:uration)?|oxygen\s+sat(?:uration)?|pulse\s+ox(?:imetry)?)\b([^.;\n]{0,140})/gi;
+  /\b(?:SpO2|O2\s*sat(?:s|uration)?|oxygen\s+sat(?:s|uration)?|pulse\s+ox(?:imetry)?|satting|sats)\b([^.;\n]{0,140})/gi;
 
 const TEMP_RE =
   /\b(?:(?:oral|tympanic|axillary|rectal|core|body)\s+temp(?:erature)?|temp(?:erature)?|febrile\s+(?:to|at)|fever(?:\s+of)?|T\s*[:=])\s*(?:[:=]|\b(?:is|was|of|at|to)\b)?\s*(\d{2,3}(?:\.\d{1,2})?)\s*(?:°|deg(?:rees?)?)?\s*([FC])?\b/gi;
+
+const TEMP_BEFORE_FEVER_RE =
+  /\b(\d{2,3}(?:\.\d{1,2})?)\s*(?:°|deg(?:rees?)?)?\s*([FC])?\s*(?:°|deg(?:rees?)?)?\s+fever\b/gi;
 
 const TEMP_PAREN_C_RE = /\(\s*(\d{2}(?:\.\d{1,2})?)\s*°?\s*C\s*\)/i;
 
@@ -413,7 +442,11 @@ const TEMP_PAREN_C_RE = /\(\s*(\d{2}(?:\.\d{1,2})?)\s*°?\s*C\s*\)/i;
 export function extractVitals(analyzedClauses, parsedDoc) {
   const allClauses = resolveClauses(analyzedClauses, parsedDoc);
   const activeClauses = allClauses.filter(
-    (c) => c.polarity === 'affirmed' && !isTrulyHistoricalClause(c)
+    (c) =>
+      c.polarity === 'affirmed' &&
+      !c.isConditionalEducation &&
+      !isReturnPrecautionEducation(c.text) &&
+      !isTrulyHistoricalClause(c)
   );
 
   const bp = [];
@@ -457,7 +490,7 @@ export function extractVitals(analyzedClauses, parsedDoc) {
         const nearAfter = text.slice(bm.index + bm[0].length, bm.index + bm[0].length + 24);
         const hasLocalBpAnchor =
           hasMmhg ||
-          /\b(?:bp|blood\s+pressure|repeat\w*|cuff|supine|standing|seated|resting|drops?\s+to|dropped\s+to|spike\w*\s+to|baseline|->)\b/i.test(
+          /\b(?:bp|blood\s+pressure|pressure|repeat\w*|cuff|supine|standing|seated|resting|drops?\s+to|dropped\s+to|spike\w*\s+to|baseline|->)\b/i.test(
             wideBefore
           ) ||
           /\b(?:supine|standing|seated|mm\s*hg)\b/i.test(nearAfter);
@@ -477,7 +510,9 @@ export function extractVitals(analyzedClauses, parsedDoc) {
         );
 
         // Capture a clean verbatim span (including leading "BP " if immediately adjacent)
-        const bpPrefixMatch = text.slice(Math.max(0, bm.index - 15), bm.index).match(/(?:BP|blood\s+pressure)\s*[:=]?\s*$/i);
+        const bpPrefixMatch = text
+          .slice(Math.max(0, bm.index - 20), bm.index)
+          .match(/(?:BP|blood\s+pressure|pressure)\s*(?:(?:is|was|of|at)\s+|[:=]\s*)?$/i);
         const spanStart = bpPrefixMatch ? bm.index - bpPrefixMatch[0].length : bm.index;
         const sourceSpan = text.slice(spanStart, bm.index + bm[0].length).trim();
 
@@ -576,6 +611,18 @@ export function extractVitals(analyzedClauses, parsedDoc) {
           pctMatches.push({ val, index: pm.index, end: pm.index + pm[0].length });
         }
       }
+      // Unitless SpO2 fallback ("pulse ox 85", "O2 sat 84 on 2L NC", "satting 86", "sats dropped to 85")
+      // Strictly bounded 50..100 and excludes oxygen flow rates ("2L", "4 L/min") and non-SpO2 units.
+      if (pctMatches.length === 0) {
+        const unitlessRe =
+          /(?:^|[\s:=]|(?:at|of|is|was|to|dropped\s+to|down\s+to|reading|in\s+the)\s+)(\d{2,3})(?![\d/%°]|\s*(?:L\b|l\/min|lpm|bpm|mm\s*hg|min|mins|minutes?|ft|feet|deg|lbs?|kg|cm|mm|sec|yo))/gi;
+        while ((pm = unitlessRe.exec(tail)) !== null) {
+          const val = Number(pm[1]);
+          if (val >= 50 && val <= 100) {
+            pctMatches.push({ val, index: pm.index, end: pm.index + pm[0].length });
+          }
+        }
+      }
       if (pctMatches.length === 0) continue;
 
       const fromToMatch = tail.match(/\bfrom\s+(\d{2,3})\s*%\s+to\s+(\d{2,3})\s*%/i);
@@ -619,20 +666,17 @@ export function extractVitals(analyzedClauses, parsedDoc) {
     }
 
     // --- Temperature (normalized to °F) ---
-    TEMP_RE.lastIndex = 0;
-    let tm;
-    while ((tm = TEMP_RE.exec(text)) !== null) {
-      const rawNum = Number(tm[1]);
-      if (Number.isNaN(rawNum)) continue;
-      if (isSpanNegatedInClause(text, tm.index, tm[0].length)) continue;
+    const recordTempMatch = (rawNum, rawUnit, matchIndex, matchText) => {
+      if (Number.isNaN(rawNum)) return;
+      if (isSpanNegatedInClause(text, matchIndex, matchText.length)) return;
 
-      let unit = tm[2] ? tm[2].toUpperCase() : null;
+      let unit = rawUnit ? rawUnit.toUpperCase() : null;
       let valueF = null;
       if (unit === 'C') {
-        if (rawNum < 32 || rawNum > 43.5) continue;
+        if (rawNum < 32 || rawNum > 43.5) return;
         valueF = Number(((rawNum * 9) / 5 + 32).toFixed(1));
       } else if (unit === 'F') {
-        if (rawNum < 90 || rawNum > 110) continue;
+        if (rawNum < 90 || rawNum > 110) return;
         valueF = rawNum;
       } else {
         // Infer unit strictly within physiological bounds
@@ -643,12 +687,15 @@ export function extractVitals(analyzedClauses, parsedDoc) {
           unit = 'C';
           valueF = Number(((rawNum * 9) / 5 + 32).toFixed(1));
         } else {
-          continue;
+          return;
         }
       }
 
+      // Avoid double-recording identical temperature from the same clause
+      if (tempF.some((t) => t.clauseText === text && t.valueF === valueF)) return;
+
       // Check for parenthetical Celsius companion without double-counting
-      const parenAfter = text.slice(tm.index + tm[0].length, tm.index + tm[0].length + 14);
+      const parenAfter = text.slice(matchIndex + matchText.length, matchIndex + matchText.length + 14);
       const hasParenC = TEMP_PAREN_C_RE.test(parenAfter);
 
       tempF.push({
@@ -656,11 +703,22 @@ export function extractVitals(analyzedClauses, parsedDoc) {
         originalValue: rawNum,
         unit,
         hasParenC,
-        raw: tm[0].trim(),
+        raw: matchText.trim(),
         clauseText: text,
         section: clause.section,
-        sourceSpan: tm[0].trim(),
+        sourceSpan: matchText.trim(),
       });
+    };
+
+    TEMP_RE.lastIndex = 0;
+    let tm;
+    while ((tm = TEMP_RE.exec(text)) !== null) {
+      recordTempMatch(Number(tm[1]), tm[2], tm.index, tm[0]);
+    }
+
+    TEMP_BEFORE_FEVER_RE.lastIndex = 0;
+    while ((tm = TEMP_BEFORE_FEVER_RE.exec(text)) !== null) {
+      recordTempMatch(Number(tm[1]), tm[2], tm.index, tm[0]);
     }
   }
 
@@ -732,33 +790,52 @@ const DVT_POSITIVE_PATTERNS = [
 const DVT_UNILATERAL_PITTING_RE =
   /\b(?:[1-4]\+\s*|localized\s+|unilateral\s+)?pitting\s+edema\b/i;
 
+// Span-negated VTE calf/thigh symptom clustering for natural free-text phrasing
+// (e.g., "pain in calf and redness and swelling", "swollen red calf", "calf is swollen and warm")
+const DVT_CALF_ANCHOR_RE = /\b(?:calf|calves|lower\s+leg|thigh|popliteal)\b/i;
+const DVT_NON_CALF_JOINT_PREFIX_RE =
+  /\b(?:knee|hip|shoulder|elbow|wrist|hand|ankle|foot|incision|wound)\s+(?:is\s+|was\s+|appears?\s+|looks?\s+)?(?:(?:mildly|moderately|slightly|very)\s+)?$/i;
+const DVT_CLUSTER_OBJECTIVE_SIGNS = [
+  { key: 'swelling', re: /\b(?:swelling|swollen|edema|puffy|enlarged)\b/i },
+  { key: 'redness', re: /\b(?:redness|red|erythema(?:tous)?|discolor(?:ed|ation))\b/i },
+  { key: 'warmth', re: /\b(?:warmth|warm|hot)\b/i },
+];
+const DVT_CLUSTER_PAIN_SIGN =
+  /\b(?:pain|painful|hurts?|aching|ache|throbbing|tender(?:ness)?|tightness)\b/i;
+
 // --- Rule 2: Obsolete Homans Sign ---
 const HOMANS_ANY_RE = /\b(?:positive\s+|negative\s+|\+\s*|-\s*)?(?:(?:right|left)\s+)?homan'?s?\s*(?:sign|test|maneuver)?(?:\s*(?:positive|negative|\+|-))?\b/i;
 
 // --- Rule 3: Cardiopulmonary (PE / ACS / Syncope / Acute Decompensated CHF) ---
 const PE_PATTERNS = [
   /\b(?:sharp\s+)?pleuritic\s+(?:chest\s+|rib\s+)?pain\b/i,
-  /\b(?:hemoptysis|coughing\s+up\s+blood|blood[- ]tinged\s+sputum)\b/i,
+  /\b(?:hemoptysis|(?:coughing|spitting)(?:\s+up)?\s+blood|blood[- ]tinged\s+sputum)\b/i,
+  /\b(?:hurts?|sharp\s+pain|pain)\s+(?:in\s+(?:the\s+|my\s+|his\s+|her\s+|their\s+)?(?:chest|ribs?|side)\s+)?when\s+(?:breathing\s+in|taking\s+a\s+deep\s+breath|inhaling)\b/i,
 ];
 
 const ACUTE_RESTING_DYSPNEA_RE =
-  /\b(?:(?:sudden|acute|new[- ]onset|abrupt)\s+(?:onset\s+)?(?:shortness\s+of\s+breath|dyspnea|\bsob\b)|(?:shortness\s+of\s+breath|dyspnea|\bsob\b)\s+at\s+rest|acute\s+respiratory\s+distress)\b/i;
+  /\b(?:(?:sudden|acute|new[- ]onset|abrupt)\s+(?:onset\s+)?(?:shortness\s+of\s+breath|short\s+of\s+breath|dyspnea|\bsob\b)|(?:shortness\s+of\s+breath|short\s+of\s+breath|dyspnea|\bsob\b)\s+at\s+rest|acute\s+respiratory\s+distress|(?:cannot|can'?t|unable\s+to)\s+catch\s+(?:my|his|her|their)?\s*breath)\b/i;
 
 const ACS_CARDIAC_PATTERNS = [
-  /\b(?:(?:substernal|crushing|squeezing|central|acute|new|exertional|anginal|radiating)\s+)?chest\s+(?:pain|tightness|pressure|heaviness|discomfort)\b/i,
+  /\b(?:(?:substernal|crushing|squeezing|central|acute|new|exertional|anginal|radiating)\s+)?chest\s+(?:pain|tightness|pressure|heaviness|discomfort|hurts?|aches?|aching)\b/i,
+  /\bchest\s+feels?\s+(?:tight|heavy|squeezed|crushed)\b/i,
+  /\b(?:pain|pressure|tightness|heaviness|discomfort|squeezing|crushing)\s+in\s+(?:the\s+|my\s+|his\s+|her\s+|their\s+)?chest\b/i,
   /\b(?:substernal\s+(?:pressure|tightness|pain|heaviness)|unstable\s+angina|angina\s+at\s+rest)\b/i,
   /\b(?:exertional|acute|unexplained|sudden)\s+syncope\b/i,
-  /\b(?:syncopal\s+episode|loss\s+of\s+consciousness|\bLOC\b\s+(?:for|x)\s*\d+|fainted\s+during|passed\s+out\s+during)\b/i,
+  /\b(?:syncopal\s+episode|loss\s+of\s+consciousness|\bLOC\b\s+(?:for|x)\s*\d+|fainted|passed\s+out|blacked\s+out)\b/i,
 ];
 
 const ATYPICAL_CARDIAC_RADIATION_RE =
   /\b(?:squeezing|crushing|pressure)\b[^.;\n]{0,65}\bradiating\s+to\s+(?:the\s+)?(?:left\s+)?(?:jaw|neck|left\s+arm)\b/i;
 
+const ATYPICAL_CARDIAC_SUPPORT_RE =
+  /\b(?:diaphores\w*|cold\s+sweat\w*|nausea|exertion|walking|stairs?)\b/i;
+
 const CHF_WEIGHT_GAIN_RE =
-  /\b(?:\+?\s*(?:[3-9]|\d{2})\s*(?:lb|lbs|pounds?)\s+weight\s+gain(?:\s+(?:in|over|within)\s+(?:24|48|72)\s*(?:h|hr|hrs|hours?)|(?:\s+in\s+\d+\s+days?))?|weight\s+gain\s+(?:of\s+)?\+?\s*(?:[3-9]|\d{2})\s*(?:lb|lbs|pounds?)\s+(?:in|over|within)\s+(?:24|48|72\s*h|\d+\s*days?|1\s*week))\b/i;
+  /\b(?:\+?\s*(?:[3-9]|\d{2})\s*(?:lb|lbs|pounds?)\s+weight\s+gain(?:\s+(?:in|over|within)\s+(?:24|48|72)\s*(?:h|hr|hrs|hours?)|(?:\s+in\s+\d+\s+days?))?|weight\s+gain\s+(?:of\s+)?\+?\s*(?:[3-9]|\d{2})\s*(?:lb|lbs|pounds?)\s+(?:in|over|within)\s+(?:24|48|72\s*h|\d+\s*days?|1\s*week)|gained\s+\+?\s*(?:[3-9]|\d{2})\s*(?:lb|lbs|pounds?)\s+(?:in|over|within)\s+(?:(?:24|48|72)\s*(?:h|hr|hrs|hours?)|[1-7]\s*days?|1\s*week|a\s+couple\s+(?:of\s+)?days?))\b/i;
 
 const CHF_ORTHOPNEA_RE =
-  /\b(?:(?:worsening|new)\s+)?orthopnea|paroxysmal\s+nocturnal\s+dyspnea|sleeping\s+upright\s+in\s+(?:a\s+)?recliner\b/i;
+  /\b(?:(?:worsening|new)\s+)?orthopnea|paroxysmal\s+nocturnal\s+dyspnea|sleeping\s+upright\s+in\s+(?:a\s+)?recliner|(?:cannot|can'?t|unable\s+to)\s+(?:lie|lay|sleep)\s+flat|sleep(?:ing|s)?\s+(?:propped\s+up\s+on|upright\s+on)\s+(?:(?:[2-9]|several|multiple|extra)\s+)?pillows?\b/i;
 
 const CHF_CRACKLES_RE =
   /\b(?:bibasilar\s+crackles|pulmonary\s+crackles|pulmonary\s+rales|acute\s+pulmonary\s+edema|frothy\s+(?:pink\s+)?sputum)\b/i;
@@ -778,14 +855,19 @@ const HYPOTENSION_SYMPTOMS_RE =
 
 // --- Rule 5: PJI / Infection / Cellulitis / SEA ---
 const POST_OP_CONTEXT_RE =
-  /\b(?:tka|tha|tsa|rtsa|arthroplasty|joint\s+replacement|post[- ]?op|pod\s*\d+|s\/p\b|status\s+post|orif|incision|surgical\s+site|epidural\s+steroid|spinal\s+injection|fusion|sternotomy|cabg|mastectomy|lymph\s+node\s+dissection)\b/i;
+  /\b(?:tka|tha|tsa|rtsa|arthroplasty|joint\s+replacement|post[- ]?op|pod\s*#?\d+|s\/p\b|status\s+post|orif|incision|surgical\s+site|epidural\s+steroid|spinal\s+injection|fusion|sternotomy|cabg|mastectomy|lymph\s+node\s+dissection|recent\s+surgery|\d+\s*(?:days?|weeks?|wks?)\s+after\s+(?:surgery|hip|knee|shoulder|spine))\b/i;
 
 const PJI_DIRECT_PATTERNS = [
   /\b(?:thick\s+(?:yellow|green)\s+)?purulent\s+(?:incision\s+|wound\s+)?drainage\b/i,
-  /\b(?:frank\s+pus|foul[- ]smelling\s+(?:wound|incision|drainage)|foul\s+odor|sinus\s+tract|septic\s+(?:joint|arthritis)|periprosthetic\s+joint\s+infection)\b/i,
-  /\b(?:(?:\d+(?:\.\d+)?\s*cm\s+)?(?:wound\s+|incision(?:al)?\s+)?dehiscence|incision\s+(?:opening|opened|gaped|gaping|separat(?:ed|ing)))\b/i,
-  /\b(?:(?:acute|spreading|expanding|rapidly\s+spreading|circumferential)\s+(?:circumferential\s+)?(?:cellulitis|erythema)|(?:erythema\/cellulitis|cellulitis\s+(?:up|down|across|of|involving)))\b/i,
+  /\b(?:oozing|draining|leaking)\s+(?:thick\s+)?(?:(?:yellow|green|cloudy|foul[- ]smelling)\s+)?pus\b/i,
+  /\b(?:yellow|green|cloudy|foul(?:[- ]smelling)?)\s+(?:incision(?:al)?\s+|wound\s+|surgical\s+)?drainage\b/i,
+  /\b(?:frank\s+pus|foul[- ]smelling\s+(?:wound|incision|drainage)|foul\s+odor|bad\s+odor|smells?\s+bad|sinus\s+tract|septic\s+(?:joint|arthritis)|periprosthetic\s+joint\s+infection)\b/i,
+  /\b(?:(?:\d+(?:\.\d+)?\s*cm\s+)?(?:wound\s+|incision(?:al)?\s+)?dehiscence|incision\s+(?:opening|opened|gaped|gaping|separat(?:ed|ing)|split(?:ting)?|pulled\s+apart|coming\s+apart)(?:\s+up)?)\b/i,
+  /\b(?:(?:acute|spreading|expanding|rapidly\s+spreading|circumferential)\s+(?:circumferential\s+)?(?:cellulitis|erythema)|(?:erythema\/cellulitis|cellulitis\s+(?:up|down|across|of|involving))|red\s+streaks?(?:\s+(?:up|down|spreading|from|along))?)\b/i,
 ];
+
+const POSTOP_FEVER_LOCAL_INFLAMM_RE =
+  /\b(?:chills|rigors|(?:red|redness|erythema\w*|hot|warm|warmth|swollen|swelling|drain(?:ing|age))\s+(?:and\s+(?:red|hot|warm|swollen|tender)\s+)?(?:incision|wound|surgical\s+site|knee|hip|shoulder|joint)|(?:incision|wound|surgical\s+site|knee|hip|shoulder|joint)\s+(?:is|was|looks?|feels?|appears?)\s+(?:(?:very|increasingly)\s+)?(?:red|erythema\w*|hot|warm|swollen))\b/i;
 
 const INFECTION_SUPPORT_RE =
   /\b(?:chills|rigors|malaise|night\s+sweats|erythema|cellulitis|warmth|drainage|dehiscence|back\s+pain|percussion\s+tenderness|weakness|murphy\s+sign)\b/i;
@@ -799,7 +881,8 @@ const SEA_NEW_WEAKNESS_RE =
 // --- Rule 6: Acute Stroke / TIA (BE-FAST + HINTS+) ---
 const STROKE_BEFAST_PATTERNS = [
   /\b(?:(?:acute|new|sudden|marked|lower|right|left)\s+)*facial\s+(?:droop|asymmetry)\b/i,
-  /\b(?:slurred\s+speech|(?:new|acute|expressive|receptive)\s+aphasia|(?:new|acute|sudden|pronounced|expressive)\s+dysarthria|difficulty\s+finding\s+words|word[- ]finding\s+difficulty)\b/i,
+  /\b(?:face|mouth|smile|eyelid|(?:right|left)\s+side\s+of\s+(?:his|her|their|the)?\s*face)\s+(?:is\s+|was\s+|looks?\s+|appears?\s+)?drooping\b/i,
+  /\b(?:slurred\s+speech|speech\s+(?:is\s+|was\s+|sounds?\s+|became\s+)?slurred|(?:unable\s+to|cannot|can'?t)\s+speak\s+clearly|(?:new|acute|expressive|receptive)\s+aphasia|(?:new|acute|sudden|pronounced|expressive)\s+dysarthria|difficulty\s+finding\s+words|word[- ]finding\s+difficulty)\b/i,
   /\b(?:(?:positive\s+)?(?:right\s+|left\s+)?pronator\s+(?:arm\s+)?drift|(?:right|left|unilateral)\s+arm\s+drift|new\s+(?:right|left)\s+arm\s+weakness|be[- ]?fast\s+positive|positive\s+be[- ]?fast)\b/i,
   /\b(?:amaurosis\s+fugax|(?:sudden|acute|transient)\s+(?:painless\s+)?(?:transient\s+)?(?:monocular\s+)?vision\s+loss|dark\s+shade\s+(?:over|pulling\s+down))\b/i,
   /\b(?:hints\s+(?:exam\s+)?positive\s+for\s+central|direction[- ]changing\s+(?:gaze[- ]evoked\s+)?nystagmus|vertical\s+skew\s+deviation)\b/i,
@@ -807,41 +890,43 @@ const STROKE_BEFAST_PATTERNS = [
 
 // --- Rule 7: Trauma / Anticoagulant Fall / Occult Hip Fx / Ottawa Rules ---
 const ANTICOAG_CONTEXT_RE =
-  /\b(?:eliquis|apixaban|xarelto|rivaroxaban|warfarin|coumadin|pradaxa|dabigatran|lovenox|enoxaparin|savaysa|edoxaban|plavix|clopidogrel|brilinta|ticagrelor|anticoagul\w*|blood\s+thinner)\b/i;
+  /\b(?:eliquis|apixaban|xarelto|rivaroxaban|warfarin|coumadin|pradaxa|dabigatran|lovenox|enoxaparin|savaysa|edoxaban|plavix|clopidogrel|brilinta|ticagrelor|anticoagul\w*|blood\s+thinners?)\b/i;
 
 const HEAD_STRIKE_PATTERNS = [
-  /\b(?:head\s+strike|hit(?:ting)?\s+(?:his|her|their)?\s*(?:head|forehead|occiput|scalp)|struck\s+(?:his|her|their)?\s*(?:head|forehead)|head\s+(?:trauma|injury|impact)|(?:occipital|frontal|scalp)\s+(?:scalp\s+)?hematoma|ecchymosis\s+on\s+(?:right\s+|left\s+)?forehead)\b/i,
+  /\b(?:head\s+strike|(?:hit(?:ting)?|struck|bumped|banged|smacked|whacked)\s+(?:his|her|their)?\s*(?:head|forehead|occiput|scalp)|head\s+(?:trauma|injury|impact)|(?:occipital|frontal|scalp)\s+(?:scalp\s+)?hematoma|ecchymosis\s+on\s+(?:right\s+|left\s+)?forehead)\b/i,
 ];
 
-const FALL_EVENT_RE = /\b(?:fell\s+(?:backward|forward|down|in|on|onto|yesterday|today|this\s+morning|\d+\s+hours?)|slipping\s+and\s+falling|bathroom\s+fall|recent\s+fall)\b/i;
+const FALL_EVENT_RE =
+  /\b(?:fell\s+(?:at\s+home|backward|forward|down|in|on|onto|yesterday|today|this\s+morning|\d+\s+hours?)|slipping\s+and\s+falling|bathroom\s+fall|recent\s+fall|(?:had|took)\s+a\s+fall)\b/i;
 const HEAD_NEURO_SYMPTOM_RE = /\b(?:headache|confusion|disoriented|drowsiness|letharg\w*|slow\s+to\s+follow|loss\s+of\s+consciousness)\b/i;
 
 const OCCULT_HIP_FX_RE =
-  /\bshortened[,\s]+(?:and\s+)?externally\s+rotated(?:\s+(?:right|left))?\s*(?:leg|limb|hip|lower\s+extremity)?\b|\bexternally\s+rotated[,\s]+(?:and\s+)?shortened\b/i;
+  /\b(?:shortened[,\s]+(?:and\s+)?externally\s+rotated(?:\s+(?:right|left))?\s*(?:leg|limb|hip|lower\s+extremity)?|externally\s+rotated[,\s]+(?:and\s+)?shortened|shorter\s+and\s+turned\s+out(?:ward)?|turned\s+out(?:ward)?\s+and\s+shorter)\b/i;
 
 const OTTAWA_EXPLICIT_RE =
   /\b(?:positive\s+ottawa\s+(?:ankle|knee)(?:\s+rules?|\s+screen)?|ottawa\s+(?:ankle|knee)\s+rules?\s*(?:is\s+|are\s+|[:=]\s*)?positive)\b/i;
 
 const OTTAWA_NWB_4_STEPS_RE =
-  /\b(?:unable\s+to\s+bear\s+weight(?:\s+for)?\s*4\s+steps|(?:complete\s+)?inability\s+to\s+bear\s+weight|unable\s+to\s+bear\s+weight)\b/i;
+  /\b(?:(?:unable\s+to|cannot|can'?t)\s+bear\s+weight(?:\s+for\s*4\s+steps)?|(?:complete\s+)?inability\s+to\s+bear\s+weight|(?:unable\s+to|cannot|can'?t)\s+put\s+(?:any\s+)?weight\s+on(?:\s+(?:the\s+|his\s+|her\s+|their\s+)?(?:foot|ankle|leg|knee))?)\b/i;
 
 const OTTAWA_BONY_TENDERNESS_RE =
-  /\b(?:(?:exquisite\s+)?bony\s+tenderness|tenderness\s+(?:along|over|at)\s+(?:the\s+)?(?:posterior\s+edge\s+of\s+)?(?:lateral\s+malleolus|medial\s+malleolus|navicular|base\s+of\s+(?:the\s+)?(?:5th|fifth)\s+metatarsal|fibular\s+head|patella))\b/i;
+  /\b(?:(?:exquisite\s+)?bony\s+tenderness|(?:tenderness|tender|pain)\s+(?:along|over|on|at)\s+(?:the\s+)?(?:(?:posterior\s+edge\s+of\s+)?(?:lateral\s+malleolus|medial\s+malleolus|navicular|base\s+of\s+(?:the\s+)?(?:5th|fifth)\s+metatarsal|fibular\s+head|patella)|(?:outside|inside)\s+(?:of\s+(?:the\s+)?)?ankle\s+bone))\b/i;
 
 // --- Rule 8: Cauda Equina Syndrome ---
 const CES_PATTERNS = [
   /\b(?:(?:new|acute)\s+)*saddle\s+(?:anesthesia|anaesthesia|numbness|paresthesia|hypoesthesia|sensory\s+loss)\b/i,
   /\b(?:reduced|loss\s+of|absent)\s+(?:light[- ]touch\s+)?sensation\s+in\s+(?:the\s+)?(?:s2[-–]s4\s+)?saddle\b/i,
-  /\bperineal\s+(?:anesthesia|numbness)\b/i,
+  /\b(?:perineal\s+(?:anesthesia|numbness)|numbness\s+in\s+(?:the\s+|his\s+|her\s+|their\s+)?(?:groin|saddle|perineum|buttocks?)|(?:groin|saddle|perineum|buttocks?)\s+(?:is\s+|are\s+|feels?\s+)?numb)\b/i,
   /\b(?:(?:acute|new[- ]onset|recent)\s+)?urinary\s+retention\b/i,
-  /\b(?:inability\s+to\s+urinate|unable\s+to\s+urinate|overflow\s+incontinence|fecal\s+incontinence|bowel\s+incontinence)\b/i,
+  /\b(?:inability\s+to\s+urinate|(?:unable\s+to|cannot|can'?t)\s+(?:urinate|void|pee|pass\s+urine|empty\s+(?:his|her|their\s+)?bladder)|overflow\s+incontinence|fecal\s+incontinence|bowel\s+incontinence)\b/i,
+  /\b(?:(?:lost|loss\s+of|losing)\s+(?:his\s+|her\s+|their\s+)?(?:bladder|bowel|bowel\s+(?:and|or|\/)\s+bladder|bladder\s+(?:and|or|\/)\s+bowel)\s+control|(?:unable\s+to|cannot|can'?t)\s+control\s+(?:his\s+|her\s+|their\s+)?(?:bowel|bladder|urine))\b/i,
   /\b(?:new|acute|recent)\s+(?:onset\s+)?(?:bowel\s+(?:and|or|\/)\s+bladder|bladder\s+(?:and|or|\/)\s+bowel)\s+(?:incontinence|dysfunction|changes|loss\s+of\s+control)\b/i,
-  /\b(?:progressive\s+bilateral\s+(?:le|lower[- ]extremity|leg)\s+weakness|bilateral\s+(?:foot\s+drop|l5\/?s1\s+weakness)|new\s+bilateral\s+(?:l[45]\/?s1|le|lower[- ]extremity|leg|ankle\s+dorsiflexion)\s+weakness)\b/i,
+  /\b(?:progressive\s+bilateral\s+(?:le|lower[- ]extremity|leg)\s+weakness|bilateral\s+(?:foot\s+drop|l5\/?s1\s+weakness)|new\s+bilateral\s+(?:l[45]\/?s1|le|lower[- ]extremity|leg|ankle\s+dorsiflexion)\s+weakness|both\s+legs\s+(?:are\s+)?(?:getting\s+|becoming\s+|progressively\s+)?weak(?:er)?)\b/i,
 ];
 
 // --- Rule 9: Cervical CAD / VBI & Myelopathy ---
 const CAD_DIRECT_PATTERNS = [
-  /\b(?:thunderclap\s+(?:suboccipital\s+|occipital\s+)?headache|worst\s+(?:neck\s+pain\s+and\s+)?headache\s+of\s+(?:my|his|her|their)?\s*life)\b/i,
+  /\b(?:thunderclap\s+(?:suboccipital\s+|occipital\s+)?headache|worst\s+(?:neck\s+pain\s+and\s+)?headache\s+of\s+(?:(?:my|his|her|their)\s+)?life)\b/i,
   /\b5\s*ds?\s+(?:and|&|\/)\s*3\s*ns?\b/i,
   /\b(?:horner'?s?\s+(?:syndrome|signs?)|ptosis\s*(?:\/|and)\s*miosis|miosis\s*(?:\/|and)\s*ptosis)\b/i,
 ];
@@ -852,11 +937,11 @@ const CERVICAL_CONTEXT_RE =
 const FIVE_DS_THREE_NS = [
   { key: 'diplopia', core: true, re: /\b(?:diplopia|double\s+vision)\b/i },
   { key: 'drop_attacks', core: true, re: /\bdrop\s+attacks?\b/i },
-  { key: 'dysarthria', core: true, re: /\bdysarthria\b/i },
-  { key: 'dysphagia', core: true, re: /\bdysphagia\b/i },
+  { key: 'dysarthria', core: true, re: /\b(?:dysarthria|slurred\s+speech|trouble\s+speaking)\b/i },
+  { key: 'dysphagia', core: true, re: /\b(?:dysphagia|(?:trouble|difficulty)\s+swallowing|(?:unable\s+to|cannot|can'?t)\s+swallow)\b/i },
   { key: 'facial_numbness', core: true, re: /\b(?:facial\s+numbness|perioral\s+numbness)\b/i },
   { key: 'dizziness', core: false, re: /\bdizziness\b/i },
-  { key: 'ataxia', core: false, re: /\b(?:gait\s+ataxia|ataxic\s+gait)\b/i },
+  { key: 'ataxia', core: false, re: /\b(?:gait\s+ataxia|ataxic\s+gait|unsteady\s+gait)\b/i },
   { key: 'nystagmus', core: false, re: /\b(?:spontaneous\s+(?:horizontal\s+|vertical\s+)?nystagmus)\b/i },
   { key: 'nausea', core: false, re: /\bnausea\b/i },
 ];
@@ -865,27 +950,30 @@ const MYELOPATHY_DIRECT_PATTERNS = [
   /\b(?:positive|\+)\s+(?:bilateral\s+|right\s+|left\s+)?(?:hoffmann'?s?|babinski)\s*(?:sign|reflex)?\b/i,
   /\b(?:hoffmann'?s?|babinski)\s*(?:sign|reflex)?\s*(?:is\s+|was\s+|[:=]\s*)?(?:positive|\+)\b/i,
   /\b(?:sustained\s+(?:ankle\s+)?clonus|\d+\s+beats?\s+of\s+(?:sustained\s+)?clonus)\b/i,
-  /\b(?:inverted\s+supinator(?:\s+reflex|\s+sign)?|lhermitte'?s?\s+sign|electric\s+shock\s+sensation\s+down\s+(?:the\s+)?spine)\b/i,
+  /\b(?:inverted\s+supinator(?:\s+reflex|\s+sign)?|lhermitte'?s?\s+sign|electric\s+shock(?:\s+(?:sensation|feeling|pain))?\s+down\s+(?:the\s+|my\s+|his\s+|her\s+|their\s+)?(?:spine|back|neck))\b/i,
 ];
 
 const MYELOPATHY_HAND_RE =
-  /\b(?:(?:progressive\s+)?bilateral\s+hand\s+(?:numbness|clumsiness|paresthesia)|fine[- ]motor\s+clumsiness|dropping\s+objects)\b/i;
+  /\b(?:(?:progressive\s+)?bilateral\s+hand\s+(?:numbness|clumsiness|paresthesia)|fine[- ]motor\s+clumsiness|clumsy\s+hands?|hands?\s+(?:are\s+|feel\s+)?clumsy|dropping\s+(?:objects|things|items|cups|keys))\b/i;
 const MYELOPATHY_GAIT_RE =
-  /\b(?:(?:broad[- ]based|wide[- ]based|spastic)\s+(?:gait\s+ataxia|ataxic\s+gait)|gait\s+ataxia|ataxic\s+gait|progressive\s+gait\s+unsteadiness)\b/i;
+  /\b(?:(?:broad[- ]based|wide[- ]based|spastic)\s+(?:gait\s+ataxia|ataxic\s+gait)|gait\s+ataxia|ataxic\s+gait|progressive\s+gait\s+unsteadiness|unsteady\s+gait|gait\s+(?:is\s+)?unsteady)\b/i;
 
 // --- Rule 10: Oncologic / Vascular (AAA + Metastatic Bone / Pathologic Fracture) ---
 const AAA_DIRECT_RE =
-  /\b(?:(?:bounding\s+)?pulsatile\s+abdominal\s+mass|(?:expanding|ruptur(?:ing|ed)|suspected)\s+(?:aaa|abdominal\s+aortic\s+aneurysm))\b/i;
+  /\b(?:(?:bounding\s+)?pulsatile\s+abdominal\s+mass|(?:pulsing|throbbing|pulsatile)\s+(?:lump|mass)\s+in\s+(?:the\s+|his\s+|her\s+|their\s+)?(?:abdomen|belly|stomach)|(?:expanding|ruptur(?:ing|ed)|suspected)\s+(?:aaa|abdominal\s+aortic\s+aneurysm))\b/i;
 
 const AAA_TEARING_PAIN_RE =
   /\btearing\s+(?:low\s+)?back(?:\s+and\s+(?:left\s+|right\s+)?flank)?\s+pain\b/i;
 
+const AAA_SUPPORT_RE =
+  /\b(?:pulsatile|pulsing|throbbing|aneurysm|\baaa\b|unrelieved\s+by\s+(?:rest|position)|lighthead\w*|cold\s+sweat\w*|hypotens\w*)\b/i;
+
 const CANCER_HISTORY_RE =
-  /\b(?:(?:history|hx)\s+of\s+[^.;\n]{0,40}(?:cancer|carcinoma|malignan\w*|melanoma|lymphoma|myeloma|sarcoma|tumor|neoplasm)|prior\s+(?:malignan\w*|cancer|carcinoma)|stage\s+(?:i{1,3}|iv|[1-4])\s+(?:breast|prostate|lung|renal|thyroid|colon)?\s*cancer|metastatic\s+(?:cancer|carcinoma|disease|prostate|breast|lung|renal|thyroid)|(?:lytic\s+)?bone\s+metastas(?:es|is)|bone\s+mets)\b/i;
+  /\b(?:(?:history|hx)\s+of\s+[^.;\n]{0,40}(?:cancer|carcinoma|malignan\w*|melanoma|lymphoma|myeloma|sarcoma|tumor|neoplasm)|prior\s+(?:malignan\w*|cancer|carcinoma)|stage\s+(?:i{1,3}|iv|[1-4])\s+(?:breast|prostate|lung|renal|thyroid|colon)?\s*cancer|metastatic\s+(?:cancer|carcinoma|disease|prostate|breast|lung|renal|thyroid)|(?:lytic\s+)?bone\s+metastas(?:es|is)|bone\s+mets|(?:breast|prostate|lung|renal|thyroid|colon|pancreatic)\s+cancer|multiple\s+myeloma|cancer\s+(?:history|hx|survivor))\b/i;
 
 const ONCOLOGIC_RED_FLAG_PATTERNS = [
-  /\b(?:unrelenting\s+(?:nocturnal|night)\s+(?:bone\s+)?pain|(?:nocturnal|night)\s+bone\s+pain|unrelenting\s+night\s+pain)\b/i,
-  /\bunexplained\s+(?:\d+(?:\.\d+)?\s*(?:lb|lbs|kg|pounds?)\s*)?weight\s+loss\b/i,
+  /\b(?:unrelenting\s+(?:nocturnal|night)\s+(?:bone\s+)?pain|(?:nocturnal|night)\s+bone\s+pain|unrelenting\s+night\s+pain|(?:back|bone|hip|spine)\s+pain\s+at\s+night|night(?:time)?\s+(?:back|bone)\s+pain)\b/i,
+  /\b(?:unexplained\s+(?:\d+(?:\.\d+)?\s*(?:lb|lbs|kg|pounds?)\s*)?weight\s+loss|lost\s+\d{1,3}(?:\.\d+)?\s*(?:lb|lbs|kg|pounds?))\b/i,
   /\b(?:(?:impending|suspected|actual)\s+)?pathologic(?:al)?\s+fracture\b/i,
   /\b(?:positive\s+fulcrum\s+test|fulcrum\s+test\s+positive)\b/i,
 ];
@@ -901,12 +989,15 @@ const SUICIDAL_IDEATION_PATTERNS = [
   /\b(?:wants?\s+to\s+end\s+(?:his|her|their|my)\s+life|end\s+(?:his|her|their|my)\s+life(?:\s+tonight)?|plan\s+to\s+end\s+(?:his|her|their|my)\s+life)\b/i,
   /\b(?:suicidal\s+(?:ideation|intent|plan|thoughts?)|thoughts?\s+of\s+suicide|active\s+suicidal)\b/i,
   /\b(?:kill\s+(?:himself|herself|themselves|myself)|wants?\s+to\s+(?:die|kill\s+(?:himself|herself|themselves|myself)))\b/i,
+  /\b(?:doesn'?t|does\s+not|don'?t|do\s+not)\s+want\s+to\s+live\b/i,
+  /\b(?:plans?\s+to\s+overdose|going\s+to\s+overdose|overdose\s+on\s+(?:pills|meds|medications?))\b/i,
+  /\b(?:thoughts?\s+of\s+(?:hurting|harming)\s+(?:himself|herself|themselves|myself|self)|self[- ]harm)\b/i,
 ];
 
 const ELDER_ABUSE_DIRECT_PATTERNS = [
   /\b(?:(?:unexplained\s+)?(?:bilateral\s+)?wrist\s+ligature\s+marks?|ligature\s+marks?)\b/i,
   /\b(?:patterned\s+bruising(?:\s+in\s+multiple\s+stages(?:\s+of\s+healing)?)?|unexplained\s+bruising\s+in\s+multiple\s+stages(?:\s+of\s+healing)?|bruising\s+in\s+multiple\s+stages)\b/i,
-  /\b(?:caregiver\s+(?:grabs|hits|strikes|withholds|abuses|neglects)|withholds\s+(?:meals|food|medications?|water)|fear\s+of\s+retaliation)\b/i,
+  /\b(?:caregiver\s+(?:grabs|hits|strikes|withholds|abuses|neglects)|(?:withholds|withholding)\s+(?:meals|food|meds|medications?|water)|refuses?\s+to\s+feed|fear\s+of\s+retaliation)\b/i,
   /\b(?:suspected\s+elder\s+(?:abuse|neglect)|elder\s+(?:physical\s+)?(?:abuse|neglect))\b/i,
 ];
 
@@ -938,7 +1029,11 @@ export function detectClinicalRedFlags(
 ) {
   const allClauses = resolveClauses(analyzedClauses, parsedDoc);
   const activeClauses = allClauses.filter(
-    (c) => c.polarity === 'affirmed' && !isTrulyHistoricalClause(c)
+    (c) =>
+      c.polarity === 'affirmed' &&
+      !c.isConditionalEducation &&
+      !isReturnPrecautionEducation(c.text) &&
+      !isTrulyHistoricalClause(c)
   );
   const fullCleanText = getFullCleanText(parsedDoc);
 
@@ -950,6 +1045,9 @@ export function detectClinicalRedFlags(
   ) {
     vitals.isCopdPhenotype = true;
   }
+
+  // Hoist post-op status so both DVT clustering (Rule 1) and PJI/Infection (Rule 5) can use it
+  const isPostOp = hasNonNegatedBackgroundCue(allClauses, pocContext, POST_OP_CONTEXT_RE);
 
   const alerts = [];
   const deterministicSpans = [];
@@ -1020,6 +1118,51 @@ export function detectClinicalRedFlags(
           )
         ) {
           dvtHits.push({ span: pitHit.span, clause });
+          matchedInClause = true;
+        }
+      }
+
+      // Natural free-text VTE symptom clustering per non-bilateral clause with calf/lower-leg/thigh/popliteal anchor:
+      // Fires when >= 2 affirmed signs co-occur with >= 1 objective vascular/inflammatory sign (swelling/redness/warmth),
+      // OR >= 1 objective sign when patient is post-op (strictly preserving bilateral chronic edema & benign MSK guards).
+      if (!matchedInClause && !/\bbilateral\b/i.test(text)) {
+        const anchorHit = findAffirmedMatchInClause(text, DVT_CALF_ANCHOR_RE);
+        if (anchorHit) {
+          const matchedSpans = [
+            { start: anchorHit.index, end: anchorHit.index + anchorHit.match[0].length },
+          ];
+          let objectiveCount = 0;
+
+          for (const sign of DVT_CLUSTER_OBJECTIVE_SIGNS) {
+            const hit = findAffirmedMatchInClause(text, sign.re);
+            if (!hit) continue;
+            // Guard against attributing adjacent joint/incision signs ("knee is mildly swollen") to calf
+            const nearBefore = text.slice(Math.max(0, hit.index - 28), hit.index);
+            if (DVT_NON_CALF_JOINT_PREFIX_RE.test(nearBefore)) continue;
+            objectiveCount += 1;
+            matchedSpans.push({ start: hit.index, end: hit.index + hit.match[0].length });
+          }
+
+          let painCount = 0;
+          const painHit = findAffirmedMatchInClause(text, DVT_CLUSTER_PAIN_SIGN);
+          if (painHit) {
+            const nearBefore = text.slice(Math.max(0, painHit.index - 28), painHit.index);
+            if (!DVT_NON_CALF_JOINT_PREFIX_RE.test(nearBefore)) {
+              painCount = 1;
+              matchedSpans.push({ start: painHit.index, end: painHit.index + painHit.match[0].length });
+            }
+          }
+
+          const totalSigns = objectiveCount + painCount;
+          if (
+            (totalSigns >= 2 && objectiveCount >= 1) ||
+            (isPostOp && objectiveCount >= 1 && !hasBenignMskCalfContext)
+          ) {
+            const minStart = Math.min(...matchedSpans.map((s) => s.start));
+            const maxEnd = Math.max(...matchedSpans.map((s) => s.end));
+            const clusterSpan = text.slice(minStart, maxEnd).trim();
+            dvtHits.push({ span: clusterSpan || anchorHit.span, clause });
+          }
         }
       }
     }
@@ -1095,7 +1238,7 @@ export function detectClinicalRedFlags(
   // Atypical cardiac radiation (e.g., squeezing left shoulder/arm radiating to jaw + diaphoresis)
   for (const clause of activeClauses) {
     const radHit = findAffirmedMatchInClause(clause.text, ATYPICAL_CARDIAC_RADIATION_RE);
-    if (radHit && /\b(?:diaphores\w*|cold\s+sweat\w*|nausea|exertion|walking|stairs?)\b/i.test(clause.text)) {
+    if (radHit && findAffirmedMatchInClause(clause.text, ATYPICAL_CARDIAC_SUPPORT_RE)) {
       cpHits.push({ ...radHit, clause });
       if (!cpSubtype) cpSubtype = 'ACS';
     }
@@ -1150,9 +1293,10 @@ export function detectClinicalRedFlags(
   // Rule 4: HEMODYNAMIC_VITALS_RED_FLAG (Tier 3, cites ['APTA-ACUTE-VITALS-2021'])
   // --------------------------------------------------------------------------
   const vitalTriggers = [];
-  const activeFullText = activeClauses.map((c) => c.text).join(' ');
-  const hasHtnSymptoms = HTN_TARGET_ORGAN_SYMPTOMS_RE.test(activeFullText);
-  const hasHypoSymptoms = HYPOTENSION_SYMPTOMS_RE.test(activeFullText);
+  const hasHtnSymptoms =
+    findMatchesAcrossClauses(activeClauses, [HTN_TARGET_ORGAN_SYMPTOMS_RE]).length > 0;
+  const hasHypoSymptoms =
+    findMatchesAcrossClauses(activeClauses, [HYPOTENSION_SYMPTOMS_RE]).length > 0;
 
   let hasHypertensiveCrisis = false;
 
@@ -1254,7 +1398,6 @@ export function detectClinicalRedFlags(
   // --------------------------------------------------------------------------
   // Rule 5: PJI_INFECTION_RED_FLAG (Tier 3, cites ['MSIS-PJI-2018'])
   // --------------------------------------------------------------------------
-  const isPostOp = hasNonNegatedBackgroundCue(allClauses, pocContext, POST_OP_CONTEXT_RE);
   const infectionHits = findMatchesAcrossClauses(activeClauses, PJI_DIRECT_PATTERNS);
 
   const hasInfectionSupport = activeClauses.some((c) => Boolean(findAffirmedMatchInClause(c.text, INFECTION_SUPPORT_RE)));
@@ -1271,8 +1414,16 @@ export function detectClinicalRedFlags(
     infectionHits.push({ span: t.sourceSpan, clause: { text: t.clauseText } });
   }
 
-  // Spinal Epidural Abscess triad (fever + severe back pain / percussion tenderness + new LE weakness)
+  // Post-op non-numeric fever + chills OR red/hot/warm/swollen incision/joint
   const hasFeverWord = findMatchesAcrossClauses(activeClauses, [/\bfever\b/i]);
+  if (isPostOp && hasFeverWord.length > 0) {
+    const localInflammHits = findMatchesAcrossClauses(activeClauses, [POSTOP_FEVER_LOCAL_INFLAMM_RE]);
+    if (localInflammHits.length > 0) {
+      infectionHits.push(hasFeverWord[0], localInflammHits[0]);
+    }
+  }
+
+  // Spinal Epidural Abscess triad (fever + severe back pain / percussion tenderness + new LE weakness)
   if (
     (febrileTemps.length > 0 || hasFeverWord.length > 0) &&
     hasSeaBackPain.length > 0 &&
@@ -1504,9 +1655,7 @@ export function detectClinicalRedFlags(
     const tearingHits = findMatchesAcrossClauses(activeClauses, [AAA_TEARING_PAIN_RE]);
     if (
       tearingHits.length > 0 &&
-      /\b(?:pulsatile|aneurysm|\baaa\b|unrelieved\s+by\s+(?:rest|position)|lighthead|cold\s+sweat|hypotens)\b/i.test(
-        activeFullText
-      )
+      findMatchesAcrossClauses(activeClauses, [AAA_SUPPORT_RE]).length > 0
     ) {
       oncoVascHits.push(tearingHits[0]);
       hasAaa = true;

@@ -17,8 +17,17 @@ const ANY_CONTRASTIVE_PIVOT_RE =
 
 // Trailing symptom/finding negation introduced mid-clause by "w/o" or "without"
 // (deliberately excludes equipment/assistance phrases like "without assistance" or "without raised seat cushion").
+// Uses single-space/bounded-comma prefix so consecutive spaces stay strictly O(n) with zero backtracking.
 const INLINE_SYMPTOM_WITHOUT_RE =
-  /(?:,\s*|\s+)(?=(?:w\/o|without)\s+(?:any\s+)?(?:calf|leg|thigh|swelling|edema|warmth|erythema|redness|tenderness|pain|ache|drainage|purulen\w*|fever|chills|dyspnea|sob|shortness|chest|dizziness|syncope|numbness|tingling|weakness|radiculopathy|radicular|effusion|signs?|symptoms?|bleeding|bruising|guarding|reproduction|centralization|dvt|pe\b|clot|infection|deficit|claudication|headache|diplopia|dysarthria|ataxia|incontinence|retention|saddle)\b)/gi;
+  /(?:,[ \t]{0,4}|[ \t])(?=(?:w\/o|without)\s+(?:any\s+)?(?:calf|leg|thigh|swelling|edema|warmth|erythema|redness|tenderness|pain|ache|drainage|purulen\w*|fever|chills|dyspnea|sob|shortness|chest|dizziness|syncope|numbness|tingling|weakness|radiculopathy|radicular|effusion|signs?|symptoms?|bleeding|bruising|guarding|reproduction|centralization|dvt|pe\b|clot|infection|deficit|claudication|headache|diplopia|dysarthria|ataxia|incontinence|retention|saddle)\b)/gi;
+
+// Trailing inline symptom denials mid-clause ("Acute calf swelling, denies chest pain", "Calf swollen, no chest pain").
+const INLINE_DENIAL_SPLIT_RE =
+  /(?:,[ \t]{0,4}|[ \t])(?=(?:denies|denied|negative\s+for|no\s+(?:chest|calf|leg|thigh|fever|chills|sob|shortness|dyspnea|headache|drainage|swelling|redness|erythema|warmth|pain|tenderness|numbness|weakness|incontinence|falls?|signs?|symptoms?))\b)/gi;
+
+// Conditional return-precaution / ED warning-sign patient education (hypothetical future symptoms, NOT current red flags).
+const CONDITIONAL_RETURN_PRECAUTION_RE =
+  /\b(?:(?:go\s+to\s+(?:the\s+)?(?:er|ed|emergency\s+(?:room|department))|call\s+911|seek\s+(?:(?:immediate|urgent|emergency|prompt)\s+)?(?:emergency|urgent|medical)\s+(?:care|attention|evaluation)|return\s+to\s+(?:the\s+)?(?:er|ed|clinic|md|doctor)|notify\s+(?:md|doctor|physician|surgeon|clinic))\s+(?:if|should|for\s+(?:any\s+)?(?:new|worsening|warning|red\s+flag))|(?:educat(?:ed|ing|ion)|instruct(?:ed|ing)?|advis(?:ed|ing)|counsel(?:ed|ing)|caution(?:ed|ing)|reviewed)\s+(?:(?:patient|pt|family|caregiver|spouse)\s+)?(?:on\s+|regarding\s+|about\s+|to\s+)?(?:(?:return|ed|er|emergency|safety)\s+precautions?|warning\s+signs?|red\s+flag\s+(?:symptoms?|signs?|precautions?)|(?:go\s+to\s+(?:the\s+)?(?:er|ed|emergency\s+(?:room|department))|call\s+911|seek\s+(?:(?:immediate|urgent|emergency|prompt)\s+)?(?:emergency|urgent|medical)\s+(?:care|attention|evaluation))[^.;\n]{0,80}\bif\b)|(?:return|emergency)\s+precautions?\s+(?:reviewed|provided|discussed|given)|(?:watch|monitor)\s+for\s+(?:warning\s+signs?|red\s+flags?|signs?\s+of)\b|if\s+[^.;\n]{0,120}\b(?:develops?|occurs?|worsens?|appears?|starts?)\b[^.;\n]{0,60}\b(?:go\s+to\s+(?:the\s+)?(?:er|ed|emergency\s+(?:room|department))|call\s+911|seek\s+(?:(?:immediate|urgent|emergency|prompt)\s+)?(?:emergency|urgent|medical)\s+(?:care|attention|evaluation))\b)/i;
 
 // Inline parenthetical contralateral comparison ("(vs L shoulder flexion 165 deg WNL)") —
 // excludes involved-limb girth deltas such as "(+3 cm vs left)" or "(+3 cm girth increase compared to right calf)".
@@ -27,15 +36,15 @@ const INLINE_CONTRALATERAL_PAREN_RE =
 
 // Pseudo-negations (NegEx): phrases containing "no"/"not"/"without" that do NOT negate a clinical condition.
 const PSEUDO_NEGATION_RE =
-  /\b(?:not\s+(?:only|relieved|improved|improving|resolving)|(?:does|did)\s+not\s+(?:relieve|improve|resolve)|no\s+(?:relief|improvement|changes?)|without\s+(?:relief|improvement|assistance|assistive\s+device|raised\s+seat(?:\s+cushion)?|sock\s+aid|riser|walker|cane|sling|brace))\b/gi;
+  /\b(?:not\s+(?:only|relieved|improved|improving|resolving)|(?:(?:does|did)\s+not|doesn'?t|didn'?t)\s+(?:relieve|improve|resolve)|no\s+(?:relief|improvement|changes?)|without\s+(?:any\s+)?(?:relief|improvement|difficulty|trouble|issue|limitation|effort|hesitation|assistance|assistive\s+device|raised\s+seat(?:\s+cushion)?|sock\s+aid|riser|walker|cane|sling|brace))\b/gi;
 
-// Clinical deficits introduced by "unable to" that are AFFIRMED red flags/impairments, not negated symptoms.
+// Clinical deficits & suicidal-ideation negations that are AFFIRMED red flags/impairments, not negated symptoms.
 const AFFIRMED_UNABLE_DEFICIT_RE =
-  /\bunable\s+to\s+(?:bear\s+weight|void|urinate|pass\s+urine|empty\s+(?:his|her|their\s+)?bladder|control\s+(?:bowel|bladder|urine)|speak|talk|swallow|breathe|catch\s+(?:his|her|their\s+)?breath)\b/i;
+  /\b(?:(?:unable\s+to|cannot|can'?t|not\s+able\s+to)\s+(?:bear\s+weight|put\s+(?:any\s+)?weight\s+on|void|urinate|pee|pass\s+urine|empty\s+(?:(?:my|his|her|their)\s+)?bladder|control\s+(?:bowel|bladder|urine)|speak(?:\s+clearly)?|talk|swallow|breathe|catch\s+(?:(?:my|his|her|their)\s+)?breath|lie\s+flat|sleep\s+flat)|(?:doesn'?t|does\s+not|don'?t|do\s+not)\s+want\s+to\s+live)\b/gi;
 
 // Pre-negation triggers (full clause scope — zero arbitrary 36/44/55-character cutoffs).
 const PRE_NEGATION_RE =
-  /\b(?:no\s+longer|no|not|never|denies|denied|deny|negative(?:\s+(?:for|on))?(?!\s+pressure)|without|w\/o|absent|avoid(?:s|ed|ing)?|educat(?:e|ed|ing)\s+[^.;\n]{0,45}?\b(?:avoid(?:ing)?|not\s+to)|instruct(?:ed|ing)?\s+[^.;\n]{0,45}?\b(?:avoid(?:ing)?|not\s+to)|reviewed\s+avoiding|advised\s+against|ruled\s+out|free\s+of|lifted|discontinued|cleared(?:\s+from|\s+of)?|stopped|gave\s+up|quit|unable\s+to|do\s+not|don'?t|did\s+not|cannot|can'?t|refuses?|declines?|limit(?:s|ed|ing)?|restrict(?:s|ed|ing)?|maintain\s*<?|keep\s*<?)\b/i;
+  /\b(?:no\s+longer|no|not|never|denies|denied|deny|negative(?:\s+(?:for|on))?(?!\s+pressure)|without|w\/o|absent|avoid(?:s|ed|ing)?|educat(?:e|ed|ing)\s+[^.;\n]{0,45}?\b(?:avoid(?:ing)?|not\s+to)|instruct(?:ed|ing)?\s+[^.;\n]{0,45}?\b(?:avoid(?:ing)?|not\s+to)|reviewed\s+avoiding|advised\s+against|ruled\s+out|free\s+of|lifted|discontinued|cleared(?:\s+from|\s+of)?|stopped|gave\s+up|quit|unable\s+to|do\s+not|don'?t|does\s+not|doesn'?t|did\s+not|didn'?t|cannot|can'?t|limit(?:s|ed|ing)?|restrict(?:s|ed|ing)?|maintain\s*<?|keep\s*<?)\b/i;
 
 // Post-negation triggers appearing immediately after a target finding within the same clause.
 const POST_NEGATION_RE =
@@ -67,6 +76,16 @@ const CLEARING_SCREEN_RE =
   /\b(?:clearing\s+screen|cleared|wnl|within\s+normal\s+limits|pain-?\s*free|unremarkable|symmetric(?:al)?)\b|\bfull\b(?!\s*[- ]?(?:weight|thickness|squat|time|extension\s+lag|code))/i;
 
 const SHORT_OF_FULL_RE = /\bshort\s+of\s+full\b/i;
+
+/**
+ * Returns true if `text` is conditional return-precaution / warning-sign patient education
+ * (hypothetical future symptoms like "Educated patient to go to ER if chest pain develops").
+ * @param {string} text
+ * @returns {boolean}
+ */
+export function isReturnPrecautionEducation(text) {
+  return CONDITIONAL_RETURN_PRECAUTION_RE.test(String(text ?? ''));
+}
 
 /**
  * Returns true if `text` contains an adversative or temporal-contrast pivot
@@ -144,22 +163,24 @@ export function isSpanNegatedInClause(clauseText, matchIndex, matchLength = 0) {
     }
   }
 
+  const sentSlice = s.slice(sentStart, sentEnd);
+  if (isReturnPrecautionEducation(sentSlice)) {
+    return true;
+  }
+
   const rawPrefix = s.slice(sentStart, idx);
   const pivotEnd = lastPivotEndIndex(rawPrefix);
-  const effectivePrefix = rawPrefix.slice(pivotEnd);
 
-  // Check pre-negation triggers on pseudo-negation-cleaned prefix
-  const cleanPrefix = stripPseudoNegations(effectivePrefix);
+  // Strip pseudo-negations & affirmed deficits across the full sentence (1:1 length-preserving)
+  // so multi-word deficits spanning the match boundary ("can't catch his breath", "doesn't want to live") stay affirmed.
+  const cleanSent = stripPseudoNegations(sentSlice);
+  const cleanPrefix = cleanSent.slice(pivotEnd, idx - sentStart);
   if (PRE_NEGATION_RE.test(cleanPrefix)) {
-    // Verify "unable to" right before an affirmed deficit target is not misclassified as negated
-    const targetPlusAfter = s.slice(Math.max(sentStart, idx - 12), Math.min(sentEnd, end + 24));
-    if (!(/\bunable\s+to\s*$/i.test(effectivePrefix) && AFFIRMED_UNABLE_DEFICIT_RE.test(targetPlusAfter))) {
-      // Terminate prepositional "without X, patient reports Y" if a new subject-verb reporting clause intervened
-      const hasOnlyWithout = /\b(?:w\/o|without)\b/i.test(cleanPrefix) &&
-        !PRE_NEGATION_RE.test(cleanPrefix.replace(/\b(?:w\/o|without)\b/gi, ''));
-      if (!hasOnlyWithout || !/,\s*(?:patient|pt)\s+(?:reports|has|presents|notes|demonstrates)\b/i.test(cleanPrefix)) {
-        return true;
-      }
+    // Terminate prepositional "without X, patient reports Y" if a new subject-verb reporting clause intervened
+    const hasOnlyWithout = /\b(?:w\/o|without)\b/i.test(cleanPrefix) &&
+      !PRE_NEGATION_RE.test(cleanPrefix.replace(/\b(?:w\/o|without)\b/gi, ''));
+    if (!hasOnlyWithout || !/,\s*(?:patient|pt)\s+(?:reports|has|presents|notes|demonstrates)\b/i.test(cleanPrefix)) {
+      return true;
     }
   }
 
@@ -276,15 +297,36 @@ function splitOnPivots(clauseText) {
     if (tail) stage5.push(tail);
   }
 
-  return stage5.filter(Boolean);
+  // Stage 6: Isolate trailing inline denials ("Acute calf swelling, denies chest pain" / "Calf swollen, no chest pain")
+  const stage6 = [];
+  for (const seg of stage5) {
+    INLINE_DENIAL_SPLIT_RE.lastIndex = 0;
+    let lastCut = 0;
+    let m;
+    while ((m = INLINE_DENIAL_SPLIT_RE.exec(seg)) !== null) {
+      const before = seg.slice(lastCut, m.index).trim();
+      if (before && before.split(/\s+/).length >= 2) {
+        stage6.push(before.replace(/,\s*$/, '').trim());
+        lastCut = m.index + m[0].length;
+      }
+    }
+    const tail = seg.slice(lastCut).trim();
+    if (tail) stage6.push(tail);
+  }
+
+  return stage6.filter(Boolean);
 }
 
 function classifyPolarity(text) {
+  if (isReturnPrecautionEducation(text)) return 'negated';
   const cleaned = stripPseudoNegations(text);
   if (PRE_NEGATION_RE.test(cleaned)) return 'negated';
   if (CLAUSE_POST_NEGATION_RE.test(cleaned)) return 'negated';
   return 'affirmed';
 }
+
+const YESTERDAY_PRIOR_BASELINE_RE =
+  /\b(?:prior\s+(?:visit|session|rom|baseline)|previous\s+(?:visit|session)|measured\s+yesterday|rom\s+yesterday|at\s+yesterday'?s\s+(?:visit|session)|(?:no|denies|denied|without|negative\s+for)\s+[^.;\n]{0,36}\byesterday)\b/i;
 
 function classifyTemporality(text, section) {
   if (section === 'pmh') return 'historical';
@@ -293,7 +335,8 @@ function classifyTemporality(text, section) {
   const isYesterdayOnly =
     /\byesterday\b/i.test(text) &&
     !/\bsince\s+yesterday\b/i.test(text) &&
-    !/\b(?:today|now|this\s+morning|currently|ongoing|acute)\b/i.test(text);
+    !/\b(?:today|now|this\s+morning|currently|ongoing|acute)\b/i.test(text) &&
+    YESTERDAY_PRIOR_BASELINE_RE.test(text);
 
   if (isYesterdayOnly) return 'historical';
 
@@ -362,6 +405,7 @@ export function analyzeClauses(parsedDoc) {
           temporality: classifyTemporality(text, section),
           experiencer: classifyExperiencer(text),
           isClearingScreen: classifyClearingScreen(text),
+          isConditionalEducation: isReturnPrecautionEducation(text),
         });
       }
     }

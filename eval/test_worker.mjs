@@ -401,8 +401,8 @@ await runTest('17. Gemini BYOK rejects invalid/path-injected model identifier wi
   assert(resp.status === 400, `Expected 400 for invalid Gemini model ID, got ${resp.status}`);
 });
 
-// 18. 100% Client (core/phi_guard.js) <-> Worker (eval/worker/index.js) PHI Parity across 16 probes
-await runTest('18. 100% Client <-> Worker PHI parity across 16 PHI & clinical negative-control probes', async () => {
+// 18. 100% Client (core/phi_guard.js) <-> Worker (eval/worker/index.js) PHI Parity across 20 probes
+await runTest('18. 100% Client <-> Worker PHI parity across 20 PHI & clinical negative-control probes', async () => {
   const parityProbes = [
     // True PHI (must block BOTH client & worker -> true / 422)
     { text: 'Patient: Marcus Vance, 68yo post-TKA.', expectPhi: true },
@@ -415,6 +415,10 @@ await runTest('18. 100% Client <-> Worker PHI parity across 16 PHI & clinical ne
     { text: '93yo female at 742 Evergreen Terrace, Portland, OR 97205.', expectPhi: true },
     { text: 'MBI: 1EG4-TE5-MK72 | DOS: 08/15/2026.', expectPhi: true },
     { text: 'Spouse Linda Miller assists with rolling walker.', expectPhi: true },
+    { text: 'Surgery 03/15/2026 right total hip arthroplasty.', expectPhi: true },
+    { text: 'Seen 03/15/2026 for follow-up evaluation.', expectPhi: true },
+    { text: 'Patient fell on 03/15/26 in driveway.', expectPhi: true },
+    { text: 'Callback 503/555-0199 with gait update.', expectPhi: true },
     // Clean Clinical Non-PHI (must pass BOTH client & worker -> false / 200)
     { text: 'patient: Synthetic Case. R knee flexion 105 deg.', expectPhi: false },
     { text: 'Patient: Alert Oriented. Patient: Independent Ambulation.', expectPhi: false },
@@ -531,6 +535,63 @@ await runTest('20. LLM attempting mode flip (outpatient_ortho -> home_health_oas
   assert(
     hb && hb.criteria_1_span === null && hb.criteria_2_span === null && hb.contradiction_span === null,
     `Expected all-null homebound_evidence after mode pin, got ${JSON.stringify(hb)}`
+  );
+});
+
+// 21. Home Health mode preserves days_since_pt_reassessment & home_health_g_codes (omitted in outpatient_ortho)
+await runTest('21. Home Health mode preserves days_since_pt_reassessment & home_health_g_codes (omitted in OP mode)', async () => {
+  const hhPayload = makeValidExtraction({
+    mode: 'home_health_oasis',
+    days_since_pt_reassessment: 32,
+    home_health_g_codes: [{ code: 'G0151', minutes: 45, source_quote: 'G0151 for 45 min' }],
+    homebound_evidence: {
+      criteria_1_span: 'Uses rolling walker',
+      criteria_2_span: 'Taxing effort leaving home',
+      contradiction_span: null,
+    },
+  });
+  const { env: hhEnv } = createMockEnv({ aiHandler: () => ({ response: hhPayload }) });
+  const hhResp = await worker.fetch(
+    makePostRequest({
+      redactedNote: 'Home health PT visit, 32 days since PT reassessment. G0151 for 45 min. Uses rolling walker; taxing effort leaving home.',
+      mode: 'home_health_oasis',
+      retrievedChunks: [],
+    }),
+    hhEnv
+  );
+  const hhData = await hhResp.json();
+  assert(hhResp.status === 200, `Expected 200 for HH, got ${hhResp.status}`);
+  assert(
+    hhData.extraction?.days_since_pt_reassessment === 32,
+    `Expected days_since_pt_reassessment=32, got ${hhData.extraction?.days_since_pt_reassessment}`
+  );
+  assert(
+    Array.isArray(hhData.extraction?.home_health_g_codes) &&
+      hhData.extraction.home_health_g_codes.length === 1 &&
+      hhData.extraction.home_health_g_codes[0].code === 'G0151' &&
+      hhData.extraction.home_health_g_codes[0].minutes === 45,
+    `Unexpected HH G-codes: ${JSON.stringify(hhData.extraction?.home_health_g_codes)}`
+  );
+
+  // Outpatient mode must strip HH-only fields
+  const { env: opEnv } = createMockEnv({ aiHandler: () => ({ response: hhPayload }) });
+  const opResp = await worker.fetch(
+    makePostRequest({
+      redactedNote: 'R knee flexion 105 deg. 20 min 97110 with tactile cueing.',
+      mode: 'outpatient_ortho',
+      retrievedChunks: [],
+    }),
+    opEnv
+  );
+  const opData = await opResp.json();
+  assert(opResp.status === 200, `Expected 200 for OP, got ${opResp.status}`);
+  assert(
+    opData.extraction?.days_since_pt_reassessment === undefined &&
+      opData.extraction?.home_health_g_codes === undefined,
+    `Expected HH fields omitted in outpatient_ortho, got ${JSON.stringify({
+      days: opData.extraction?.days_since_pt_reassessment,
+      gcodes: opData.extraction?.home_health_g_codes,
+    })}`
   );
 });
 

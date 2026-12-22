@@ -544,13 +544,13 @@ const DOB_RE = new RegExp(
   'gi'
 );
 
-// 7. Service / clinical event dates (labeled + narrative "on MM/DD/YYYY" / "on Month DD, YYYY")
+// 7. Service / clinical event dates (labeled + narrative "on MM/DD/YYYY" / "on MM/DD/YY" / "on Month DD, YYYY")
 const SERVICE_DATE_LABELED_RE = new RegExp(
-  `\\b(?:DOS|DOI|Date[ \\t]{1,2}of[ \\t]{1,2}(?:Service|Surgery|Injury|Admission|Discharge|Eval(?:uation)?|Onset)|(?:Surgery|Op(?:erative)?|Procedure|Admission|Discharge|D\\/C|SOC|Eval(?:uation)?|Re-?eval(?:uation)?|Visit|Injury|Onset)[ \\t]{1,2}Date|Admitted(?:[ \\t]{1,2}on)?|Discharged(?:[ \\t]{1,2}on)?|D\\/C|SOC)[ \\t]{0,3}[:#-]?[ \\t]{0,3}${DATE_VALUE_SRC}\\b`,
+  `\\b(?:DOS|DOI|Date[ \\t]{1,2}of[ \\t]{1,2}(?:Service|Surgery|Injury|Admission|Discharge|Eval(?:uation)?|Onset)|(?:Surgery|Op(?:erative)?|Procedure|Admission|Discharge|D\\/C|SOC|Eval(?:uation)?|Re-?eval(?:uation)?|Visit|Injury|Onset)(?:[ \\t]{1,2}Date)?|(?:Admitted|Discharged|Seen|Evaluated|Operated|Injured)(?:[ \\t]{1,2}on)?)[ \\t]{0,3}[:#-]?[ \\t]{0,3}${DATE_VALUE_SRC}\\b`,
   'gi'
 );
 const SERVICE_DATE_NARRATIVE_RE = new RegExp(
-  `\\b(on[ \\t]{1,2})((?:0?[1-9]|1[0-2])\\/(?:0?[1-9]|[12]\\d|3[01])\\/(?:19|20)\\d{2}|${MONTH_NAME_SRC}[ \\t]{1,2}(?:0?[1-9]|[12]\\d|3[01])(?:st|nd|rd|th)?,?[ \\t]{1,2}(?:19|20)\\d{2}|(?:0?[1-9]|[12]\\d|3[01])(?:st|nd|rd|th)?[ \\t]{1,2}${MONTH_NAME_SRC},?[ \\t]{1,2}(?:19|20)\\d{2})\\b`,
+  `\\b(on[ \\t]{1,2})((?:0?[1-9]|1[0-2])\\/(?:0?[1-9]|[12]\\d|3[01])\\/(?:(?:19|20)\\d{2}|\\d{2})|${MONTH_NAME_SRC}[ \\t]{1,2}(?:0?[1-9]|[12]\\d|3[01])(?:st|nd|rd|th)?,?[ \\t]{1,2}(?:(?:19|20)\\d{2}|\\d{2})|(?:0?[1-9]|[12]\\d|3[01])(?:st|nd|rd|th)?[ \\t]{1,2}${MONTH_NAME_SRC},?[ \\t]{1,2}(?:(?:19|20)\\d{2}|\\d{2}))\\b`,
   'gi'
 );
 
@@ -558,10 +558,10 @@ const SERVICE_DATE_NARRATIVE_RE = new RegExp(
 const AGE_OVER_89_RE =
   /\b(?:(?:9\d|1[0-2]\d)[ \t-]{0,3}(?:yo|y\/o|y\.o\.?|years?[ \t-]{1,2}old)|Age(?:[ \t]{0,2}[:=-][ \t]{0,2}|[ \t]{1,2})(?:9\d|1[0-2]\d))(?![A-Za-z0-9])/gi;
 
-// 9. Phone & Fax (separated US + E.164 +1 + labeled compact 10-digit/7-digit; absorbs extensions; zero bare-NPI FPs)
+// 9. Phone & Fax (separated US + slash area-code + E.164 +1 + labeled compact 10-digit/7-digit; absorbs extensions; zero bare-NPI FPs)
 const PHONE_EXT_SRC = '(?:[ \\t]{0,2}(?:x|ext\\.?)[ \\t]{0,2}\\d{1,6})?';
 const PHONE_US_RE = new RegExp(
-  `(^|[^\\w+])((?:\\+1\\d{10}|(?:\\+?1[ \\t.-]{0,2})?(?:\\(\\d{3}\\)[ \\t.-]{0,2}\\d{3}[ \\t.-]\\d{4}|\\d{3}[-.]\\d{3}[-.]\\d{4}|\\d{3}[ \\t]\\d{3}[ \\t-]\\d{4}))${PHONE_EXT_SRC})(?!\\w)`,
+  `(^|[^\\w+])((?:\\+1\\d{10}|(?:\\+?1[ \\t.-]{0,2})?(?:\\(\\d{3}\\)[ \\t.-]{0,2}\\d{3}[ \\t.-]\\d{4}|\\d{3}[-./]\\d{3}[-.]\\d{4}|\\d{3}[ \\t]\\d{3}[ \\t-]\\d{4}))${PHONE_EXT_SRC})(?!\\w)`,
   'gi'
 );
 const PHONE_LABELED_RE = new RegExp(

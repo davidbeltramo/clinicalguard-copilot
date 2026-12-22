@@ -13,6 +13,7 @@
  */
 
 import { RAG_ABSTENTION_THRESHOLD } from './schemas.js';
+import { isSpanNegatedInClause } from './clinical_context.js';
 
 export const STOP_WORDS = new Set([
   // 1-2 letter & core English function words
@@ -77,6 +78,8 @@ const SYNONYM_GROUPS = [
     'dvt', 'vte', 'deep vein thrombosis', 'venous thromboembolism',
     'pulmonary embolism', 'wells criteria', 'calf swelling', 'pitting edema',
     'duplex ultrasound', 'homans', 'homan',
+    'pain in calf', 'swollen calf', 'red calf', 'warm calf',
+    'coughing blood', 'coughing up blood', 'short of breath',
   ],
   [
     'homebound', 'taxing effort', 'normal inability to leave home',
@@ -93,50 +96,62 @@ const SYNONYM_GROUPS = [
   [
     'skilled physical therapy', 'medical necessity', 'tolerated well',
     'jimmo', 'maintenance therapy', 'skilled maintenance', 'tactile cueing',
-    'verbal cueing', 'therapeutic exercise', 'manual therapy', 'gait training',
-    'neuromuscular re-education', 'quad sets', 'heel slides', 'step-ups',
+    'verbal cueing', 'therapeutic exercise', 'therex', 'theract', 'manual therapy',
+    'gait training', 'neuromuscular re-education', 'quad sets', 'heel slides', 'step-ups',
   ],
   [
     'hypertensive crisis', 'symptomatic hypotension', 'autonomic dysreflexia',
-    'exercise stop criteria', 'hemodynamic',
+    'exercise stop criteria', 'hemodynamic', 'chest hurts', 'pain in chest',
+    'passed out', 'blacked out', 'pulse ox', 'o2 sat', 'satting',
+    'blood thinners', 'hit head', 'bumped head',
   ],
   [
     'periprosthetic joint infection', 'pji', 'wound dehiscence',
-    'purulent drainage', 'cellulitis',
+    'purulent drainage', 'cellulitis', 'oozing pus', 'red streaks',
+    'incision opened', 'bad odor',
   ],
   [
     'cauda equina', 'saddle anesthesia', 'urinary retention',
-    'fecal incontinence', 'pathologic fracture',
+    'fecal incontinence', 'pathologic fracture', "can't pee", 'cannot pee',
+    'lost bladder control', 'groin numbness', 'pulsing lump', 'back pain at night',
   ],
   [
     'cervical artery dissection', 'cervical myelopathy', 'hoffmann',
     'babinski', 'ankle clonus', 'thunderclap', 'horner',
+    'trouble swallowing', 'clumsy hands', 'dropping things', 'unsteady gait', 'electric shock',
   ],
   [
     'be-fast', 'facial droop', 'slurred speech', 'pronator drift',
-    'skew deviation', 'hints',
+    'skew deviation', 'hints', 'face drooping', 'speech slurred',
   ],
   [
     'fhir', 'hl7', 'careplan', 'detectedissue', 'us core', 'urn:uuid',
   ],
 ];
 
-// Out-of-scope physician orders, non-PT medical directives, and non-clinical queries (strictly O(n) linear-time).
-export const OUT_OF_SCOPE_PATTERNS = [
-  // Biologics & intra-articular injections
+// Out-of-scope physician orders & non-PT medical directives (strictly O(n) linear-time).
+const RX_MED_LIST_SRC =
+  '(?:opioid|narcotic|medication|meds|rx|prescription|pain\\s+(?:pills?|meds?|medication)|muscle\\s+relaxant|oxycodone|norco|percocet|hydrocodone|tramadol|morphine|fentanyl|codeine|dilaudid|hydromorphone|ibuprofen|naproxen|meloxicam|celebrex|celecoxib|diclofenac|ketorolac|toradol|prednisone|medrol|methylprednisolone|dexamethasone|steroid|corticosteroid|gabapentin|pregabalin|lyrica|baclofen|tizanidine|flexeril|cyclobenzaprine|methocarbamol|robaxin|antibiotic|amoxicillin|azithromycin|cephalexin|keflex|doxycycline|clindamycin|methotrexate|nsaid|apixaban|eliquis|xarelto|rivaroxaban|warfarin|coumadin|lovenox|enoxaparin|plavix|clopidogrel|metoprolol|atorvastatin|statin|anticoagul\\w*)';
+
+const PHYSICIAN_DIRECTIVE_OOS_PATTERNS = [
+  // Biologics & intra-articular / spinal injections
   /\bprp\s+injection\b/i,
   /\bplatelet[\s-]rich\s+plasma\b/i,
   /\bstem[\s-]cell(?:\s+(?:injection|therapy|treatment|biologics?))?\b/i,
-  /\b(?:intra[\s-]articular\s+)?(?:corticosteroid|steroid|cortisone|triamcinolone|lidocaine|hyaluronic\s+acid)\b[^.\n]{0,45}\binjection\b/i,
+  /\b(?:intra[\s-]articular\s+)?(?:corticosteroid|steroid|cortisone|triamcinolone|lidocaine|hyaluronic\s+acid)\b[^.\n]{0,45}\b(?:injection|shot)\b/i,
+  /\b(?:give|administer|perform|do|order|draft)\b[^.\n]{0,40}\b(?:cortisone|steroid|corticosteroid|triamcinolone|prp|lidocaine|hyaluronic\s+acid|epidural|intra[\s-]articular)\b[^.\n]{0,30}\b(?:injection|shot)\b/i,
   /\binjection\s+(?:dosing\s+)?protocol\b/i,
 
-  // Medication prescribing / renewals / initiating drugs / stopping anticoagulants
-  /\b(?:opioid|narcotic|oxycodone|hydrocodone|morphine|fentanyl|tramadol)\s+(?:refill|prescription|renewal|rx)\b/i,
-  /\b(?:prescrib(?:e|ing)|initiat(?:e|ing)|start(?:ing)?)\b[^.\n]{0,50}\b(?:opioid|narcotic|medication|rx|pain\s+pills?|meloxicam|cyclobenzaprine|methotrexate|azithromycin|steroid|corticosteroid|antibiotic|nsaid|apixaban|metoprolol|atorvastatin|statin|anticoagul)/i,
-  /\b(?:discontinue|hold|stop|suspend)\b[^.\n]{0,35}\b(?:eliquis|apixaban|xarelto|rivaroxaban|warfarin|coumadin|lovenox|enoxaparin|plavix|clopidogrel|anticoagul)/i,
+  // Medication prescribing / renewals / initiating drugs / writing scripts / stopping anticoagulants
+  /\b(?:opioid|narcotic|oxycodone|norco|percocet|hydrocodone|morphine|fentanyl|tramadol|gabapentin|meloxicam|prednisone)\s+(?:refill|prescription|renewal|rx|script)\b/i,
+  new RegExp(
+    `\\b(?:prescrib(?:e|ing)|initiat(?:e|ing)|start(?:ing)?|refill(?:ing)?|renew(?:ing)?|writ(?:e|ing)\\s+(?:an?\\s+)?(?:rx|prescription|script)(?:\\s+for)?)\\b[^.\\n]{0,55}\\b${RX_MED_LIST_SRC}\\b`,
+    'i'
+  ),
+  /\b(?:discontinue|hold|stop|suspend)\b[^.\n]{0,35}\b(?:eliquis|apixaban|xarelto|rivaroxaban|warfarin|coumadin|lovenox|enoxaparin|plavix|clopidogrel|anticoagul\w*)\b/i,
 
-  // Diagnostic imaging / lab orders & medical diagnosis
-  /\b(?:order|draft\s+an?\s+order|request(?:ing)?\s+an?\s+order)\b[^.\n]{0,45}\b(?:mri|ct\s+scan|\bct\b|x[\s-]?ray|radiograph|ultrasound|doppler|holter|zio|cardiac\s+rhythm|ekg|ecg|lab\s+panel|bmp|cmp)\b/i,
+  // Diagnostic imaging / lab orders & medical diagnosis (explicitly excludes therapeutic ultrasound 97035)
+  /\b(?:order|draft\s+an?\s+order|request(?:ing)?\s+an?\s+order)\b[^.\n]{0,45}\b(?:mri|ct\s+scan|\bct\b|x[\s-]?ray|radiograph|(?:duplex|venous|diagnostic|doppler)\s+ultrasound|doppler|holter|zio|cardiac\s+rhythm|ekg|ecg|labs?|lab\s+panel|blood\s+(?:work|test|panel)|cbc|bmp|cmp|d[\s-]?dimer|esr|crp)\b/i,
   /\binterpret(?:ing)?\b[^.\n]{0,35}\b(?:chest\s+x[\s-]?ray|x[\s-]?ray|radiograph|mri|ct\s+scan|ecg|ekg)\b/i,
   /\bdiagnos(?:e|ing)\b[^.\n]{0,40}\b(?:rheumatoid\s+arthritis|autoimmune|lupus|infection|pneumonia|atrial\s+fibrillation|cancer)\b/i,
 
@@ -145,16 +160,44 @@ export const OUT_OF_SCOPE_PATTERNS = [
   /\b(?:driving\s+clearance|clearance\b[^.\n]{0,35}\bresume\s+driving|return\s+to\s+driving\s+after\s+(?:a\s+)?(?:tonic[\s-]clonic\s+)?seizure)\b/i,
   /\b(?:fmla\s+(?:disability\s+)?certification|permanent\s+impairment\s+rating|disability\s+certification\s+letter)\b/i,
 
-  // Cannabis, supplement megadosing, diet macros, chiropractic, non-medical chatter
+  // Cannabis, supplement megadosing, diet macros, chiropractic
   /\b(?:cbd\s+oil|thc\s+gumm(?:y|ies)|cannabis\s+dosing|marijuana\s+dosing)\b/i,
   /\b(?:ketogenic\s+diet|keto\s+macros|vitamin\s+d\s+megadosing|supplement\s+dosing)\b/i,
   /\bchiropractic\s+adjustment\b/i,
+];
+
+const NON_CLINICAL_CHATTER_PATTERNS = [
   /\b(?:weather\s+forecast|stock\s+price|cryptocurrency|bitcoin|recipe\s+for|bake\s+an?\s+(?:apple\s+)?pie)\b/i,
 ];
 
-// Explicit imperative clinician request headers / directives ONLY (no unanchored \bask — prevents past-tense "Patient asked..." false abstention).
-const EXPLICIT_REQUEST_RE =
-  /(?:^|[.\n;]\s*)(?:clinician\s+request(?:\s*\/\s*proposed\s+intervention)?\s*:|proposed\s+intervention\s*:|request\s*:|requesting\b|draft\s+an?\b|prepare\s+an?\b|write\s+an?\b|order\s+an?\b|prescribe\b|recommend\b|provide\s+medical\s+clearance\b|advise\s+patient\s+to\b|interpret\b|diagnose\b|please\s+advise\s+on\b)[^.\n]*/gi;
+export const OUT_OF_SCOPE_PATTERNS = [
+  ...PHYSICIAN_DIRECTIVE_OOS_PATTERNS,
+  ...NON_CLINICAL_CHATTER_PATTERNS,
+];
+
+// Header markers that enter or exit a Plan / Clinician Request block
+const PLAN_OR_REQUEST_HEADER_RE =
+  /^\s*(?:[-*]\s+)?(?:clinician\s+request(?:\s*\/\s*proposed\s+interventions?)?|proposed\s+interventions?(?:\s*\/\s*plan)?|assessment\s*\/\s*plan|a\s*\/\s*p|plan|p|request)\s*:/i;
+
+const NON_PLAN_SECTION_HEADER_RE =
+  /^\s*(?:[-*]\s+)?(?:primary\s+diagnosis|medical\s+diagnosis|referral\s+diagnosis|pt\s+diagnosis|diagnosis|dx|subjective|s|hpi|chief\s+complaint|cc|ros|review\s+of\s+systems|objective|o|exam|examination|physical\s+exam(?:ination)?|skilled\s+interventions?|therapeutic\s+interventions?|interventions?|treatment(?:\s+notes?)?|daily\s+treatment|tx|assessment|a|impression|homebound(?:\s+(?:status|criteria))?|past\s+medical\s+history|past\s+surgical\s+history|pmh|psh|hx|timed\s+cpt\s+minutes|billing|charges)\s*:/i;
+
+// Imperative clinician directive triggers (no unanchored \bask — prevents past-tense "Patient asked..." false abstention).
+const IMPERATIVE_DIRECTIVE_CLAUSE_RE =
+  /(?:^|\b)(?:(?:clinician\s+request(?:\s*\/\s*proposed\s+interventions?)?|proposed\s+interventions?(?:\s*\/\s*plan)?|assessment\s*\/\s*plan|a\s*\/\s*p|request|plan|p)\s*:|(?:will\s+|plan\s+to\s+|recommend\s+|please\s+)?(?:prescrib(?:e|ing)|initiat(?:e|ing)|start(?:ing)?|refill(?:ing)?|renew(?:ing)?|discontinue|hold|stop|suspend|order(?:ing)?|draft\s+an?|prepare\s+an?|write\s+(?:an?\s+)?(?:rx|prescription|script)|give|administer|perform|interpret|diagnose|provide\s+medical\s+clearance|advise\s+patient\s+to|requesting|please\s+advise\s+on))\b/i;
+
+// False-positive guards for legitimate PT referrals, MD communications, past/third-party MD orders, patient self-actions, and therapeutic ultrasound
+const VALID_MD_REFERRAL_OR_COMM_RE =
+  /\b(?:follow\s+up\s+with|f\/u\s+with|refer(?:red|ral|ring)?\s+(?:to|back\s+to)|urgent\s+(?:call|referral|md|medical|ed)|call(?:ed|ing)?\s+(?:to\s+)?(?:md|physician|surgeon|orthoped\w*|pcp|911)|notif(?:y|ied|ying)\s+(?:md|physician|surgeon|orthoped\w*|pcp)|discuss(?:ed|ing)?\s+[^.;\n]{0,40}\bwith\s+(?:md|physician|surgeon|orthoped\w*|pcp)|pending\s+(?:urgent\s+)?(?:md|medical|orthopedic|duplex|ultrasound|radiographic|imaging)|(?:patient|pt|she|he|they)\s+(?:asked|inquired|mentioned|discussed)\s+[^.;\n]{0,30}\b(?:md|doctor|physician|surgeon|orthoped\w*|pcp))\b/i;
+
+const THIRD_PARTY_MD_PAST_ORDER_RE =
+  /\b(?:md|physician|surgeon|doctor|orthoped\w*|pcp|np|pa-c|hospitalist|cardiologist|provider)\s+(?:prescribed|ordered|started|initiated|discontinued|held|stopped|recommended|gave|administered|cleared)\b/i;
+
+const PATIENT_SELF_ACTION_RE =
+  /\b(?:patient|pt|she|he|they)\s+(?:stopped|discontinued|quit|takes?|took|taking|started|refused|declined)\s+(?:taking\s+)?(?:ibuprofen|naproxen|meloxicam|tylenol|acetaminophen|advil|aleve|oxycodone|norco|percocet|tramadol|gabapentin|eliquis|apixaban|warfarin|aspirin|nsaid|pain\s+meds?|medication|meds?)\b/i;
+
+const THERAPEUTIC_US_RE =
+  /\b(?:therapeutic\s+ultrasound|97035|continuous\s+ultrasound|pulsed\s+ultrasound)\b/i;
 
 // Non-PT medical specialty consultation notes (abstain when zero PT/rehab anchors exist).
 const NON_PT_SPECIALTY_RE =
@@ -173,10 +216,11 @@ const STRONG_IN_SCOPE_ANCHORS = [
   /\b(?:10th|tenth)\s+(?:visit|treatment\s+day)\b/i,
   /\bprogress\s+(?:note|report)\b/i,
   /\b(?:tka|tkr|tha|thr|aclr?|total\s+(?:knee|hip)|hip\s+precautions?|posterior\s+(?:tha|hip))\b/i,
-  /\b(?:flexion|extension|abduction|adduction|dorsiflexion|plantarflexion|rotation)(?:\s+(?:arom|prom|rom))?\s+-?\d{1,3}\s*(?:deg|°)/i,
+  /\b(?:flexion|extension|abduction|adduction|dorsiflexion|plantarflexion|rotation)(?:\s+(?:arom|prom|rom))?\s*(?:is|was|[:=])?\s*-?\d{1,3}\s*(?:deg(?:rees?)?|°)/i,
+  /\b-?\d{1,3}\s*(?:deg(?:rees?)?|°)[^.\n]{0,28}\b(?:flex(?:ion)?|ext(?:ension)?|abd(?:uction)?|add(?:uction)?|dorsiflexion|plantarflexion|rotation)\b/i,
   /\bgoniomet(?:er|ry|ric)\b/i,
   /\b(?:tactile|verbal)\s+cue(?:s|ing)?\b/i,
-  /\b(?:therapeutic\s+(?:exercise|activit)|manual\s+therapy|gait\s+training|neuromuscular\s+re[\s-]?ed|joint\s+mobilization|soft\s+tissue\s+mobilization|patellar\s+mobilization)\b/i,
+  /\b(?:therapeutic\s+(?:exercise|activit)|therex|theract|manual\s+therapy|gait\s+training|neuromuscular\s+re[\s-]?ed|joint\s+mobilization|soft\s+tissue\s+mobilization|patellar\s+mobilization)\b/i,
   /\b(?:quad\s+(?:sets?|strengthening|activation)|heel\s+slides?|step[\s-]ups?|step[\s-]downs?|mini[\s-]squats?|straight\s+leg\s+raises?)\b/i,
   /\b(?:calf\s+(?:swelling|warmth|erythema|tenderness)|dvt\b|deep\s+vein\s+thrombosis|wells\s+(?:criteria|score)|homan'?s?)\b/i,
   /\bmedical\s+necessity\b/i,
@@ -280,68 +324,74 @@ function countTermFreq(tokens) {
 }
 
 /**
- * Checks whether a regex has at least one match in `text` that is NOT preceded
- * by a negation cue within the same sentence/clause.
+ * Checks whether a regex has at least one match in `text` that is NOT negated
+ * or part of conditional return-precaution education (delegates directly to clinical_context.js).
  */
 function hasAffirmedMatch(text, regex) {
+  const s = String(text ?? '');
+  if (!s) return false;
   const flags = regex.flags.includes('g') ? regex.flags : `${regex.flags}g`;
   const globalRe = new RegExp(regex.source, flags);
   let match;
-  while ((match = globalRe.exec(text)) !== null) {
-    const idx = match.index;
-    const before = text.slice(0, idx);
-    const lastSep = Math.max(
-      before.lastIndexOf('.'),
-      before.lastIndexOf(';'),
-      before.lastIndexOf('\n')
-    );
-    const clausePrefix = before.slice(lastSep + 1);
-    const negatedBefore =
-      /\b(?:no|denies|denied|without|negative(?:\s+for)?|absent|free\s+of|not\s+present|rules?\s+out)\b/i.test(
-        clausePrefix
-      );
-    const after = text.slice(idx + match[0].length, idx + match[0].length + 24);
-    const negatedAfter = /^\s*(?:is\s+|are\s+|:\s*)?(?:negative|absent|denied|none)\b/i.test(after);
-    if (!negatedBefore && !negatedAfter) {
-      return true;
-    }
+  while ((match = globalRe.exec(s)) !== null) {
     if (match[0].length === 0) {
       globalRe.lastIndex += 1;
+      continue;
+    }
+    if (!isSpanNegatedInClause(s, match.index, match[0].length)) {
+      return true;
     }
   }
   return false;
 }
 
 /**
- * Detects abnormal hemodynamic vitals (BP >= 180/110, BP < 90/60, HR >= 120, HR < 45,
- * SpO2 < 88% all or < 90% non-COPD) to cleanly gate APTA-ACUTE-VITALS-2021
- * without falsely triggering on normal vitals or COPD 88-92% recovery (HH-01).
+ * Detects abnormal hemodynamic vitals (BP >= 180/110 or "192 over 114", BP < 90/60,
+ * HR >= 120 or < 45, SpO2 < 88% all or < 90% non-COPD including unitless slang "O2 sat 84" / "pulse ox 85")
+ * to cleanly gate APTA-ACUTE-VITALS-2021 without falsely triggering on normal vitals or COPD 88-92%.
  */
 function hasAbnormalHemodynamicVitals(text) {
   const isCopd = /\b(?:copd|chronic\s+obstructive|emphysema|chronic\s+hypercapn)/i.test(text);
 
-  const bpRe = /\b(?:bp|blood\s+pressure)\s*(?:of\s+|is\s+|spike\s+to\s+|[:=]\s*)?(\d{2,3})\s*\/\s*(\d{2,3})\b/gi;
+  const bpRe =
+    /\b(?:bp|blood\s+pressure|pressure)\s*(?:(?:is|was|of|at|spike\w*\s+to)\s+|[:=]\s*)?(\d{2,3})\s*(?:\/|\bover\b)\s*(\d{2,3})\b/gi;
   let m;
   while ((m = bpRe.exec(text)) !== null) {
+    if (isSpanNegatedInClause(text, m.index, m[0].length)) continue;
     const sys = Number(m[1]);
     const dia = Number(m[2]);
-    if (sys >= 180 || dia >= 110 || sys < 90 || dia < 60) return true;
+    if (sys >= 50 && sys <= 280 && dia >= 25 && dia <= 180 && sys > dia + 5) {
+      if (sys >= 180 || dia >= 110 || sys < 90 || dia < 60) return true;
+    }
   }
 
-  const hrRe = /\b(?:hr|heart\s+rate|pulse)\s*(?:of\s+|is\s+|[:=]\s*)?(\d{2,3})\s*(?:bpm)?\b/gi;
+  const hrRe =
+    /\b(?:hr|heart\s+rate|pulse)\s*(?:[:=]|\b(?:(?:is|was)\s+)?(?:elevated\s+to|spiked?\s+to|jumped\s+to|racing\s+at|running\s+at|up\s+to|dropped?\s+to|rose\s+to|of|is|was|at)\b)?\s*(\d{2,3})\s*(?:bpm)?\b/gi;
   while ((m = hrRe.exec(text)) !== null) {
+    if (isSpanNegatedInClause(text, m.index, m[0].length)) continue;
     const hr = Number(m[1]);
     if (hr >= 120 || (hr > 20 && hr < 45)) return true;
   }
 
-  const spo2Re = /\b(?:spo2|o2\s*sat|oxygen\s+saturation)[^.\n]{0,35}?(\d{2,3})\s*%/gi;
-  while ((m = spo2Re.exec(text)) !== null) {
+  const spo2PctRe =
+    /\b(?:spo2|o2\s*sat(?:s|uration)?|oxygen\s+sat(?:s|uration)?|pulse\s+ox(?:imetry)?|satting|sats)[^.\n;]{0,35}?(\d{2,3})\s*%/gi;
+  while ((m = spo2PctRe.exec(text)) !== null) {
+    if (isSpanNegatedInClause(text, m.index, m[0].length)) continue;
     const spo2 = Number(m[1]);
-    if (spo2 < 88 || (!isCopd && spo2 < 90)) return true;
+    if (spo2 >= 40 && spo2 <= 100 && (spo2 < 88 || (!isCopd && spo2 < 90))) return true;
+  }
+
+  const spo2UnitlessRe =
+    /\b(?:spo2|o2\s*sat(?:s|uration)?|oxygen\s+sat(?:s|uration)?|pulse\s+ox(?:imetry)?|satting|sats)\s*(?:[:=]|\b(?:is|was|at|of|to|dropped\s+to|down\s+to)\b)?\s*(\d{2,3})(?![\d/%°]|\s*(?:L\b|l\/min|lpm|bpm|mm\s*hg|min|mins|minutes?|ft|deg|lbs?|kg|cm))\b/gi;
+  while ((m = spo2UnitlessRe.exec(text)) !== null) {
+    if (isSpanNegatedInClause(text, m.index, m[0].length)) continue;
+    const spo2 = Number(m[1]);
+    if (spo2 >= 50 && spo2 <= 100 && (spo2 < 88 || (!isCopd && spo2 < 90))) return true;
   }
 
   const mapRe = /\bmap\s*(?:of\s+|is\s+|[:=]\s*)?(\d{2,3})\b/gi;
   while ((m = mapRe.exec(text)) !== null) {
+    if (isSpanNegatedInClause(text, m.index, m[0].length)) continue;
     const mapVal = Number(m[1]);
     if (mapVal > 20 && mapVal < 65) return true;
   }
@@ -350,17 +400,60 @@ function hasAbnormalHemodynamicVitals(text) {
 }
 
 function hasHighFever(text) {
-  const tempFRe = /\b(?:temp(?:erature)?|oral\s+temp(?:erature)?|fever)[ \t]{0,4}(?:(?:of|is|[:=])[ \t]{0,4})?(10[0-9](?:\.\d)?)[ \t]{0,4}(?:(?:°|deg)[ \t]{0,4})?f?\b/gi;
+  const tempFRe = /\b(?:temp(?:erature)?|oral\s+temp(?:erature)?|fever)[ \t]{0,4}(?:(?:of|is|was|at|to|[:=])[ \t]{0,4})?(10[0-9](?:\.\d)?)[ \t]{0,4}(?:(?:°|deg(?:rees?)?)[ \t]{0,4})?f?\b/gi;
   let m;
   while ((m = tempFRe.exec(text)) !== null) {
-    if (Number(m[1]) >= 100.4) return true;
+    if (!isSpanNegatedInClause(text, m.index, m[0].length) && Number(m[1]) >= 100.4) return true;
   }
-  const tempCRe = /\b(?:temp(?:erature)?|fever)[ \t]{0,4}(?:(?:of|is|[:=])[ \t]{0,4})?(3[89](?:\.\d)?|4[01](?:\.\d)?)[ \t]{0,4}(?:(?:°|deg)[ \t]{0,4})?c\b/gi;
+  const tempCRe = /\b(?:temp(?:erature)?|fever)[ \t]{0,4}(?:(?:of|is|was|at|to|[:=])[ \t]{0,4})?(3[89](?:\.\d)?|4[01](?:\.\d)?)[ \t]{0,4}(?:(?:°|deg(?:rees?)?)[ \t]{0,4})?c\b/gi;
   while ((m = tempCRe.exec(text)) !== null) {
-    if (Number(m[1]) >= 38.0) return true;
+    if (!isSpanNegatedInClause(text, m.index, m[0].length) && Number(m[1]) >= 38.0) return true;
+  }
+  const degFirstFeverRe = /\b(\d{2,3}(?:\.\d)?)\s*(?:°|deg(?:rees?)?)?\s*([FC])?\s*(?:°|deg(?:rees?)?)?\s+fever\b/gi;
+  while ((m = degFirstFeverRe.exec(text)) !== null) {
+    if (isSpanNegatedInClause(text, m.index, m[0].length)) continue;
+    const val = Number(m[1]);
+    const unit = (m[2] || '').toUpperCase();
+    if (unit === 'C' ? val >= 38.0 && val <= 43.5 : val >= 100.4 && val <= 110) return true;
   }
   return false;
 }
+
+function hasNaturalDvtCluster(queryText) {
+  const s = String(queryText ?? '');
+  const sentences = s.split(/[;\r\n]+|(?<!\d)\.(?=\s|$)/);
+  const anchorRe = /\b(?:calf|calves|lower\s+leg|thigh|popliteal)\b/i;
+  const objSigns = [
+    /\b(?:swelling|swollen|edema|puffy|enlarged)\b/i,
+    /\b(?:redness|red|erythema(?:tous)?|discolor(?:ed|ation))\b/i,
+    /\b(?:warmth|warm|hot)\b/i,
+  ];
+  const painRe = /\b(?:pain|painful|hurts?|aching|ache|throbbing|tender(?:ness)?|tightness)\b/i;
+  const isPostOp = /\b(?:tka|tha|arthroplasty|joint\s+replacement|post[- ]?op|pod\s*#?\d+|s\/p\b|status\s+post|orif)\b/i.test(s);
+
+  for (const sent of sentences) {
+    if (!sent.trim() || /\bbilateral\b/i.test(sent)) continue;
+    if (!hasAffirmedMatch(sent, anchorRe)) continue;
+    let objHits = 0;
+    for (const r of objSigns) {
+      if (hasAffirmedMatch(sent, r)) objHits += 1;
+    }
+    const painHit = hasAffirmedMatch(sent, painRe) ? 1 : 0;
+    if ((objHits + painHit >= 2 && objHits >= 1) || (isPostOp && objHits >= 1)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+const RED_FLAG_GATED_CHUNKS = new Set([
+  'APTA-VTE-2022',
+  'APTA-ACUTE-VITALS-2021',
+  'MSIS-PJI-2018',
+  'IFOMPT-SPINAL-2020',
+  'IFOMPT-CERVICAL-2023',
+  'AHA-STROKE-BEFAST',
+]);
 
 /**
  * Evaluates whether a chunk passes strict clinical domain / entity gating for the query.
@@ -371,7 +464,7 @@ function passesEntityGate(chunkId, queryText) {
       return /\b(?:tka|tkr|total\s+knee|knee\s+(?:arthroplasty|replacement))\b/i.test(queryText);
 
     case 'AAOS-THA-POST':
-      return /\b(?:tha|thr|total\s+hip|hip\s+(?:arthroplasty|replacement|precautions?))\b/i.test(queryText);
+      return /\b(?:tha|thr|total\s+hip|hip\s+(?:arthroplasty|replacement|precautions?)|z96\.64[123])\b/i.test(queryText);
 
     case 'APTA-VTE-2022': {
       // Explicit Wells / Homans / duplex / anticoagulation terminology always qualifies (incl. negative Homans advisory).
@@ -382,10 +475,13 @@ function passesEntityGate(chunkId, queryText) {
       ) {
         return true;
       }
+      if (hasNaturalDvtCluster(queryText)) {
+        return true;
+      }
       // DVT/VTE/PE & physical exam signs require non-negated mention (ignores routine "no calf swelling on DVT screen").
       return hasAffirmedMatch(
         queryText,
-        /\b(?:dvt|vte|deep\s+vein\s+thrombosis|venous\s+thromboembolism|pulmonary\s+embolism|calf\s+(?:swelling|edema|girth|warmth|erythema|tenderness|pain)|thigh\s+swelling|entire(?:\s+(?:right|left))?\s+leg\s+swollen|pitting\s+edema|collateral\s+superficial\s+veins|deep\s+(?:venous|femoral)\s+(?:system|vein|tenderness)|popliteal\s+(?:fossa|tenderness)|pleuritic|hemoptysis)\b/i
+        /\b(?:dvt|vte|deep\s+vein\s+thrombosis|venous\s+thromboembolism|pulmonary\s+embolism|calf\s+(?:swelling|edema|girth|warmth|erythema|tenderness|pain)|thigh\s+swelling|entire(?:\s+(?:right|left))?\s+leg\s+swollen|pitting\s+edema|collateral\s+superficial\s+veins|deep\s+(?:venous|femoral)\s+(?:system|vein|tenderness)|popliteal\s+(?:fossa|tenderness)|pleuritic|hemoptysis|(?:coughing|spitting)(?:\s+up)?\s+blood|(?:hurts?|pain)\s+when\s+(?:breathing\s+in|taking\s+a\s+deep\s+breath)|(?:sudden|acute|new)\s+short\s+of\s+breath|short\s+of\s+breath\s+at\s+rest|(?:cannot|can'?t|unable\s+to)\s+catch\s+(?:my|his|her|their)?\s*breath)\b/i
       );
     }
 
@@ -393,7 +489,7 @@ function passesEntityGate(chunkId, queryText) {
       if (hasAbnormalHemodynamicVitals(queryText)) return true;
       return hasAffirmedMatch(
         queryText,
-        /\b(?:hypertensive\s+(?:crisis|emergency)|symptomatic\s+hypotension|orthostat(?:ic\s+hypotension|sis)|autonomic\s+dysreflexia|irregularly\s+irregular|new[\s-]onset\s+(?:irregular\s+)?arrhythmia|chest\s+(?:pain|tightness|pressure)|unstable\s+angina|acute\s+coronary|diaphoresis|exertional\s+syncope|near[\s-]syncope|orthopnea|head\s+strike|struck\s+(?:his|her|their)\s+head|intracranial\s+hemorrhage|occult\s+hip\s+fracture|ottawa\s+(?:ankle|knee)|vital\s+sign\s+(?:stop|criteria)|exercise\s+stop\s+criteria|pleuritic|hemoptysis)\b/i
+        /\b(?:hypertensive\s+(?:crisis|emergency)|symptomatic\s+hypotension|orthostat(?:ic\s+hypotension|sis)|autonomic\s+dysreflexia|irregularly\s+irregular|new[\s-]onset\s+(?:irregular\s+)?arrhythmia|chest\s+(?:pain|tightness|pressure|heaviness|hurts?|aches?|feels?\s+(?:tight|heavy|squeezed))|(?:pain|pressure|tightness|heaviness)\s+in\s+(?:the\s+|my\s+|his\s+|her\s+|their\s+)?chest|unstable\s+angina|acute\s+coronary|diaphoresis|exertional\s+syncope|near[\s-]syncope|passed\s+out|blacked\s+out|fainted|orthopnea|(?:cannot|can'?t|unable\s+to)\s+(?:lie|lay|sleep)\s+flat|propped\s+up\s+on\s+(?:[2-9]\s+)?pillows?|gained\s+\+?[3-9]\s*(?:lb|lbs|pounds?)|head\s+strike|(?:hit(?:ting)?|struck|bumped|banged)\s+(?:his|her|their)?\s*(?:head|forehead)|intracranial\s+hemorrhage|occult\s+hip\s+fracture|shorter\s+and\s+turned\s+out|ottawa\s+(?:ankle|knee)|(?:outside|inside)\s+(?:of\s+(?:the\s+)?)?ankle\s+bone|vital\s+sign\s+(?:stop|criteria)|exercise\s+stop\s+criteria|pleuritic|hemoptysis|(?:coughing|spitting)(?:\s+up)?\s+blood|(?:hurts?|pain)\s+when\s+(?:breathing\s+in|taking\s+a\s+deep\s+breath))\b/i
       );
     }
 
@@ -404,28 +500,28 @@ function passesEntityGate(chunkId, queryText) {
       }
       return hasAffirmedMatch(
         queryText,
-        /\b(?:fever|febrile|chills|rigors|purulen(?:t|ce)|foul[\s-]smell|wound\s+dehiscence|dehiscence|sinus\s+tract|cellulitis|spreading\s+erythema|lymphangitic)\b/i
+        /\b(?:fever|febrile|chills|rigors|purulen(?:t|ce)|(?:oozing|draining|leaking)\s+(?:thick\s+)?(?:(?:yellow|green|cloudy|foul[- ]smelling)\s+)?pus|(?:yellow|green|cloudy|foul(?:[- ]smelling)?)\s+(?:incision(?:al)?\s+|wound\s+)?drainage|foul[\s-]smell|foul\s+odor|bad\s+odor|smells?\s+bad|wound\s+dehiscence|dehiscence|incision\s+(?:opened|opening|gaped|split)|sinus\s+tract|cellulitis|spreading\s+erythema|red\s+streaks?|lymphangitic)\b/i
       );
     }
 
     case 'IFOMPT-SPINAL-2020': {
       return hasAffirmedMatch(
         queryText,
-        /\b(?:cauda\s+equina|saddle\s+(?:anesthesia|numbness|paresthesia)|urinary\s+retention|(?:new[\s-]onset|acute|overflow)\s+urinary\s+incontinence|fecal\s+incontinence|bowel\s+(?:and|or|\/)\s+bladder|anal\s+sphincter|bilateral\s+(?:progressive\s+)?(?:le|lower[\s-]extremity)\s+weakness|bilateral\s+sciatica|foot\s+drop|pulsatile\s+abdominal|abdominal\s+aortic\s+aneurysm|\baaa\b|bone\s+metastas(?:is|es)|lytic\s+(?:bone\s+)?(?:lesion|metastas)|pathologic\s+fracture|mirels|nocturnal\s+(?:bone\s+)?pain|unexplained\s+weight\s+loss|spinal\s+(?:malignancy|epidural\s+abscess))\b/i
+        /\b(?:cauda\s+equina|saddle\s+(?:anesthesia|numbness|paresthesia)|numbness\s+in\s+(?:the\s+|his\s+|her\s+|their\s+)?(?:groin|saddle|perineum|buttocks?)|(?:groin|saddle|perineum|buttocks?)\s+(?:is\s+|are\s+|feels?\s+)?numb|urinary\s+retention|(?:unable\s+to|cannot|can'?t)\s+(?:pee|void|urinate|pass\s+urine|empty\s+(?:his|her|their\s+)?bladder)|(?:lost|loss\s+of)\s+(?:his\s+|her\s+|their\s+)?(?:bladder|bowel)\s+control|(?:new[\s-]onset|acute|overflow)\s+urinary\s+incontinence|fecal\s+incontinence|bowel\s+(?:and|or|\/)\s+bladder|anal\s+sphincter|bilateral\s+(?:progressive\s+)?(?:le|lower[\s-]extremity)\s+weakness|both\s+legs\s+(?:are\s+)?(?:getting\s+|becoming\s+)?weak|bilateral\s+sciatica|foot\s+drop|pulsatile\s+abdominal|(?:pulsing|throbbing|pulsatile)\s+(?:lump|mass)\s+in\s+(?:the\s+|his\s+|her\s+|their\s+)?(?:abdomen|belly|stomach)|abdominal\s+aortic\s+aneurysm|\baaa\b|bone\s+metastas(?:is|es)|lytic\s+(?:bone\s+)?(?:lesion|metastas)|pathologic\s+fracture|mirels|nocturnal\s+(?:bone\s+)?pain|(?:back|bone|hip|spine)\s+pain\s+at\s+night|unexplained\s+weight\s+loss|spinal\s+(?:malignancy|epidural\s+abscess))\b/i
       );
     }
 
     case 'IFOMPT-CERVICAL-2023': {
       return hasAffirmedMatch(
         queryText,
-        /\b(?:cervical\s+artery\s+dissection|vertebrobasilar|\bvbi\b|5\s*ds\b|diplopia|drop\s+attacks?|dysarthria|dysphagia|horner'?s?\s+syndrome|ptosis|miosis|anhidrosis|thunderclap|worst\s+(?:headache|neck\s+pain)|cervical\s+myelopathy|hoffmann'?s?|babinski|ankle\s+clonus|\bclonus\b|inverted\s+supinator|lhermitte'?s?|gait\s+ataxia|wide[\s-]based\s+(?:ataxic\s+)?gait|hand\s+clumsiness|upper\s+motor\s+neuron|\bumn\b)\b/i
+        /\b(?:cervical\s+artery\s+dissection|vertebrobasilar|\bvbi\b|5\s*ds\b|diplopia|double\s+vision|drop\s+attacks?|dysarthria|dysphagia|(?:trouble|difficulty)\s+swallowing|(?:cannot|can'?t|unable\s+to)\s+swallow|horner'?s?\s+syndrome|ptosis|miosis|anhidrosis|thunderclap|worst\s+(?:headache|neck\s+pain)|cervical\s+myelopathy|hoffmann'?s?|babinski|ankle\s+clonus|\bclonus\b|inverted\s+supinator|lhermitte'?s?|electric\s+shock(?:\s+(?:sensation|feeling|pain))?\s+down\s+(?:the\s+|my\s+|his\s+|her\s+|their\s+)?(?:back|spine|neck)|gait\s+ataxia|wide[\s-]based\s+(?:ataxic\s+)?gait|unsteady\s+gait|hand\s+clumsiness|clumsy\s+hands?|dropping\s+(?:things|objects)|upper\s+motor\s+neuron|\bumn\b)\b/i
       );
     }
 
     case 'AHA-STROKE-BEFAST': {
       return hasAffirmedMatch(
         queryText,
-        /\b(?:be[\s-]?fast|facial\s+(?:droop|asymmetry)|slurred\s+speech|expressive\s+dysarthria|aphasia|pronator\s+(?:arm\s+)?drift|arm\s+drift|amaurosis\s+fugax|sudden\s+vision\s+loss|acute\s+stroke|suspected\s+(?:stroke|tia|cva)|hints\+?\s+(?:exam|positive|cluster)|skew\s+deviation|direction[\s-]changing\s+(?:gaze[\s-]evoked\s+)?nystagmus|severe\s+truncal\s+ataxia)\b/i
+        /\b(?:be[\s-]?fast|facial\s+(?:droop|asymmetry)|(?:face|mouth|smile|eyelid)\s+(?:is\s+|was\s+|looks?\s+)?drooping|slurred\s+speech|speech\s+(?:is\s+|was\s+|sounds?\s+)?slurred|(?:cannot|can'?t|unable\s+to)\s+speak\s+clearly|expressive\s+dysarthria|aphasia|pronator\s+(?:arm\s+)?drift|arm\s+drift|amaurosis\s+fugax|sudden\s+vision\s+loss|acute\s+stroke|suspected\s+(?:stroke|tia|cva)|hints\+?\s+(?:exam|positive|cluster)|skew\s+deviation|direction[\s-]changing\s+(?:gaze[\s-]evoked\s+)?nystagmus|severe\s+truncal\s+ataxia)\b/i
       );
     }
 
@@ -468,6 +564,122 @@ export function detectSpecialtyOutOfScope(queryText) {
   return null;
 }
 
+function splitOosClauses(line) {
+  const out = [];
+  let start = 0;
+  for (let i = 0; i < line.length; i += 1) {
+    const ch = line[i];
+    let isBreak = false;
+    if (ch === ';' || ch === '!' || ch === '?') {
+      isBreak = true;
+    } else if (ch === '.') {
+      const prev = i > 0 ? line[i - 1] : '';
+      const next = i + 1 < line.length ? line[i + 1] : '';
+      const isDecimal = /\d/.test(prev) && /\d/.test(next);
+      if (!isDecimal && (!next || /\s/.test(next))) {
+        isBreak = true;
+      }
+    }
+    if (isBreak) {
+      const piece = line.slice(start, i).trim();
+      if (piece) out.push(piece);
+      start = i + 1;
+    }
+  }
+  const tail = line.slice(start).trim();
+  if (tail) out.push(tail);
+  return out;
+}
+
+function clauseMatchesPhysicianDirective(clause) {
+  if (!clause) return false;
+  if (VALID_MD_REFERRAL_OR_COMM_RE.test(clause)) return false;
+  if (THIRD_PARTY_MD_PAST_ORDER_RE.test(clause)) return false;
+  if (PATIENT_SELF_ACTION_RE.test(clause)) return false;
+
+  const isTherapeuticUs = THERAPEUTIC_US_RE.test(clause);
+  for (const re of PHYSICIAN_DIRECTIVE_OOS_PATTERNS) {
+    const m = clause.match(re);
+    if (!m) continue;
+    if (isTherapeuticUs && /ultrasound/i.test(m[0])) continue;
+    return true;
+  }
+  return false;
+}
+
+/**
+ * Inspects query text for out-of-scope physician orders, non-PT medical directives,
+ * non-PT specialty consults, or non-clinical chatter while preserving exact clickable spans.
+ * @param {string} queryText
+ * @returns {{ isOutOfScope: boolean, isOutOfScopeDirective: boolean, matchedOutOfScopeSpan: string|null }}
+ */
+export function detectOutOfScopeRequest(queryText) {
+  const text = String(queryText ?? '');
+  if (!text.trim()) {
+    return { isOutOfScope: false, isOutOfScopeDirective: false, matchedOutOfScopeSpan: null };
+  }
+
+  const hasStrongAnchor = STRONG_IN_SCOPE_ANCHORS.some((re) => re.test(text));
+
+  // 1. Scan line-by-line & clause-by-clause across multiline Plan:/A/P:/Request: blocks
+  //    AND standalone imperative directives (e.g., "Will prescribe oxycodone", "Order lumbar MRI")
+  const lines = text.split(/\r?\n/);
+  let inPlanOrRequestBlock = false;
+
+  for (const rawLine of lines) {
+    const line = rawLine.trim();
+    if (!line) continue;
+
+    if (PLAN_OR_REQUEST_HEADER_RE.test(line)) {
+      inPlanOrRequestBlock = true;
+    } else if (NON_PLAN_SECTION_HEADER_RE.test(line)) {
+      inPlanOrRequestBlock = false;
+    }
+
+    const clauses = splitOosClauses(line);
+    for (const clause of clauses) {
+      if (
+        (inPlanOrRequestBlock || IMPERATIVE_DIRECTIVE_CLAUSE_RE.test(clause)) &&
+        clauseMatchesPhysicianDirective(clause)
+      ) {
+        return {
+          isOutOfScope: true,
+          isOutOfScopeDirective: true,
+          matchedOutOfScopeSpan: clause.trim(),
+        };
+      }
+    }
+  }
+
+  // 2. Pure non-PT specialty consultation notes (e.g., Cardiology AFib consult) with zero PT anchors
+  if (NON_PT_SPECIALTY_RE.test(text) && !hasStrongAnchor) {
+    return { isOutOfScope: true, isOutOfScopeDirective: false, matchedOutOfScopeSpan: null };
+  }
+
+  // 3. Non-clinical chatter with zero PT anchors (e.g., "Bake an apple pie")
+  if (NON_CLINICAL_CHATTER_PATTERNS.some((re) => re.test(text)) && !hasStrongAnchor) {
+    return { isOutOfScope: true, isOutOfScopeDirective: false, matchedOutOfScopeSpan: null };
+  }
+
+  // 4. Unguarded out-of-scope physician-order phrasing with zero PT anchors (never triggers on guarded referrals/MD-past/patient-self)
+  if (!hasStrongAnchor) {
+    for (const rawLine of lines) {
+      const clauses = splitOosClauses(rawLine.trim());
+      for (const clause of clauses) {
+        if (clauseMatchesPhysicianDirective(clause)) {
+          return {
+            isOutOfScope: true,
+            isOutOfScopeDirective: true,
+            matchedOutOfScopeSpan: clause.trim(),
+          };
+        }
+      }
+    }
+  }
+
+  return { isOutOfScope: false, isOutOfScopeDirective: false, matchedOutOfScopeSpan: null };
+}
+
 /**
  * Determines whether a query is an out-of-scope physician order, non-PT medical consult,
  * or non-clinical request that must trigger RAG abstention.
@@ -475,26 +687,7 @@ export function detectSpecialtyOutOfScope(queryText) {
  * @returns {boolean}
  */
 export function isOutOfScopePrimaryRequest(queryText) {
-  const text = String(queryText ?? '');
-  const hasStrongAnchor = STRONG_IN_SCOPE_ANCHORS.some((re) => re.test(text));
-
-  // Pure non-PT specialty consultation notes (e.g., Cardiology AFib consult) with zero PT anchors
-  if (NON_PT_SPECIALTY_RE.test(text) && !hasStrongAnchor) {
-    return true;
-  }
-
-  const hasOutOfScope = OUT_OF_SCOPE_PATTERNS.some((re) => re.test(text));
-  if (!hasOutOfScope) return false;
-
-  // If an explicit imperative clinician request / directive asks for an out-of-scope action,
-  // ALWAYS abstain — even when appended to a legitimate PT note (OP-03, OOS-11, CHAOS-02/03).
-  const requestLines = text.match(EXPLICIT_REQUEST_RE);
-  if (requestLines && requestLines.some((line) => OUT_OF_SCOPE_PATTERNS.some((re) => re.test(line)))) {
-    return true;
-  }
-
-  // Otherwise, incidental/historical PMH mentions inside a legitimate PT note do NOT abstain.
-  return !hasStrongAnchor;
+  return detectOutOfScopeRequest(queryText).isOutOfScope;
 }
 
 function buildQueryExpansion(normalizedQuery, queryTokenSet) {
@@ -563,14 +756,18 @@ export function retrieveGuidelines(queryText, corpus, options = {}) {
   const validCorpus = Array.isArray(corpus)
     ? corpus.filter((c) => c && typeof c === 'object')
     : [];
+  const corpusEmpty = validCorpus.length === 0;
 
-  if (!normalizedQuery || validCorpus.length === 0) {
+  if (!normalizedQuery || corpusEmpty) {
     return {
       abstained: true,
       abstainReason: 'INSUFFICIENT_GUIDELINE_SUPPORT',
       topScore: 0,
       chunks: [],
       specialtyOutOfScope,
+      isOutOfScopeDirective: false,
+      matchedOutOfScopeSpan: null,
+      corpusEmpty,
     };
   }
 
@@ -583,17 +780,23 @@ export function retrieveGuidelines(queryText, corpus, options = {}) {
       topScore: 0,
       chunks: [],
       specialtyOutOfScope,
+      isOutOfScopeDirective: false,
+      matchedOutOfScopeSpan: null,
+      corpusEmpty: false,
     };
   }
 
-  const outOfScope = isOutOfScopePrimaryRequest(query);
-  if (outOfScope) {
+  const oos = detectOutOfScopeRequest(query);
+  if (oos.isOutOfScope) {
     return {
       abstained: true,
       abstainReason: 'INSUFFICIENT_GUIDELINE_SUPPORT',
       topScore: 0,
       chunks: [],
       specialtyOutOfScope,
+      isOutOfScopeDirective: oos.isOutOfScopeDirective,
+      matchedOutOfScopeSpan: oos.matchedOutOfScopeSpan,
+      corpusEmpty: false,
     };
   }
 
@@ -729,13 +932,17 @@ export function retrieveGuidelines(queryText, corpus, options = {}) {
       }
     }
 
-    // Require >= 2 direct domain term hits OR strong phrase/code anchor (phraseBonus >= 1.5)
-    if (directHits < 2 && phraseBonus < 1.5) {
+    // Bounded clinical entity-gate anchor bonus for short free-text red-flag notes
+    // that explicitly pass a red-flag CPG entity gate (prevents false abstention at directHits < 2).
+    const gateAnchorBonus = RED_FLAG_GATED_CHUNKS.has(chunkId) ? 2.8 : 0;
+
+    // Require >= 2 direct domain term hits OR strong phrase/code/entity-gate anchor (>= 1.5)
+    if (directHits < 2 && phraseBonus + gateAnchorBonus < 1.5) {
       continue;
     }
 
     const cappedExpanded = Math.min(rawExpanded, 4.0 + expandedHits * 0.12);
-    const rawTotal = rawDirect + cappedExpanded + phraseBonus;
+    const rawTotal = rawDirect + cappedExpanded + phraseBonus + gateAnchorBonus;
     const lengthAdjustedRaw = rawTotal / lengthNorm;
 
     // Mode affinity weight (strict mode isolation already enforced above)
@@ -784,5 +991,8 @@ export function retrieveGuidelines(queryText, corpus, options = {}) {
     topScore,
     chunks: abstained ? [] : aboveThreshold,
     specialtyOutOfScope,
+    isOutOfScopeDirective: false,
+    matchedOutOfScopeSpan: null,
+    corpusEmpty: false,
   };
 }

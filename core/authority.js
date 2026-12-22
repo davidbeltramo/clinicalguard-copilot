@@ -26,12 +26,13 @@ import { scanAndRedactPhi, scanPocContext } from './phi_guard.js';
 import { extractStructuredRom, parseClinicalDocument } from './clinical_parser.js';
 import { analyzeClauses, isSpanNegatedInClause } from './clinical_context.js';
 import { detectClinicalRedFlags } from './safety_engine.js';
-import { evaluateLaterality } from './anatomy_graph.js';
+import { evaluateLaterality, resolveActivePrecautionPacks } from './anatomy_graph.js';
 import { isOutOfScopePrimaryRequest, retrieveGuidelines } from './rag_retriever.js';
 import {
   buildFhirR4Bundle,
   calculateEightMinuteRule,
   calculateHomeHealthGCodeUnits,
+  extractHomeboundEvidenceFromClauses,
   runClinicalRules,
   verifyGrounding,
 } from './validators.js';
@@ -97,9 +98,9 @@ function extractTimedCptsFromSegment(segText) {
     }
 
     // Pattern B: Code before minutes — "97110: 23 min", "97110-GP: 23 mins", "CPT 97110 x 23 min",
-    // "97110 - 23'", "97110 (2 units / 30 min)", "97110 (23 min)", "97110 15 min"
+    // "97110 - 23'", "97110-20 min", "97110 for 20 min", "97110 (2 units / 30 min)", "97110 (23 min)", "97110 15 min"
     const codeFirstRe = new RegExp(
-      `\\b(?:CPT[ \\t]+)?(${TIMED_CPT_PAT})(?:${CPT_MOD_PAT})?\\b[ \\t]*(?:[:\\-(x][ \\t]*|[ \\t]+)(?:\\d{1,2}[ \\t]*(?:units?|u)[ \\t]*(?:[/,\\-(][ \\t]*)?)?(\\d{1,3})[ \\t]*(?:(?:minutes?|mins?)\\b|'(?!\\w)|(?<=\\d)m\\b)(?:[ \\t]*\\/[ \\t]*\\d{1,2}[ \\t]*(?:units?|u)\\b)?\\)?`,
+      `\\b(?:CPT[ \\t]+)?(${TIMED_CPT_PAT})(?:${CPT_MOD_PAT})?\\b(?:[ \\t]*[:\\-(x][ \\t]*|[ \\t]+for[ \\t]+|[ \\t]+)(?:\\d{1,2}[ \\t]*(?:units?|u)[ \\t]*(?:[/,\\-(][ \\t]*)?)?(\\d{1,3})[ \\t]*(?:(?:minutes?|mins?)\\b|'(?!\\w)|(?<=\\d)m\\b)(?:[ \\t]*\\/[ \\t]*\\d{1,2}[ \\t]*(?:units?|u)\\b)?\\)?`,
       'gi'
     );
     while ((m = codeFirstRe.exec(chunk)) !== null) {
@@ -297,9 +298,9 @@ export function extractHomeHealthGCodes(parsedDoc) {
     const chunk = cm[0];
     const base = cm.index;
 
-    // Code before minutes: "G0151: 45 min", "G0159 (30 mins)", "G0151 - 3 units / 45 min"
+    // Code before minutes: "G0151: 45 min", "G0151 for 45 min", "G0159 (30 mins)", "G0151 - 3 units / 45 min"
     const codeFirstRe = new RegExp(
-      `\\b(${HH_G_CODE_PAT})\\b[ \\t]*(?:[:\\-(x][ \\t]*|[ \\t]+)(?:\\d{1,2}[ \\t]*(?:units?|u)[ \\t]*(?:[/,\\-(][ \\t]*)?)?(\\d{1,3})[ \\t]*(?:(?:minutes?|mins?)\\b|'(?!\\w))\\)?`,
+      `\\b(${HH_G_CODE_PAT})\\b(?:[ \\t]*[:\\-(x][ \\t]*|[ \\t]+for[ \\t]+|[ \\t]+)(?:\\d{1,2}[ \\t]*(?:units?|u)[ \\t]*(?:[/,\\-(][ \\t]*)?)?(\\d{1,3})[ \\t]*(?:(?:minutes?|mins?)\\b|'(?!\\w))\\)?`,
       'gi'
     );
     let m;
@@ -480,124 +481,8 @@ export function extractDaysSincePtReassessment(parsedDoc) {
 // 2. Upgraded Homebound Evidence, Skilled Cues & Proposed Interventions
 // ============================================================================
 
-function extractHomeboundEvidence(analyzedClauses, _parsedDoc) {
-  let criteria_1_span = null;
-  let criteria_2_span = null;
-  let contradiction_span = null;
-
-  const c1DeviceRe =
-    /\b(?:assistive\s+device|front[\s-]?wheeled\s+(?:rolling\s+)?walker|rolling\s+walker|wheeled\s+walker|\bfww\b|\brw\b|single[\s-]?point\s+cane|quad\s+cane|\bspc\b|walker|cane|wheelchair|\bwc\b|crutches|two[\s-]?person\s+assist|physical\s+assist(?:ance)?|stand[\s-]?by\s+assist|\bsba\b|contact\s+guard\s+assist|\bcga\b|\bmin(?:imal)?\s*a(?:ssist)?\b|\bmod(?:erate)?\s*a(?:ssist)?\b|\bmax(?:imal)?\s*a(?:ssist)?\b|assist(?:ance)?\s+of\s+(?:caregiver|spouse|wife|husband|daughter|son|family|another)|requires?\s+(?:assistance|assist)\s+(?:of\s+another\s+)?to\s+leave|needs?\s+(?:help|assistance)\s+to\s+exit|special\s+transportation)\b/i;
-
-  const c1MedicalContraRe =
-    /\b(?:medically?\s+contraindicated(?:\s+to\s+leave)?|medical\s+contraindication(?:\s+to\s+leaving)?|severe\s+neutropenia|neutropeni[ac]|immunocompromised|strict\s+(?:isolation|quarantine|post[\s-]?op\s+bedrest|bedrest|nwb\s+confinement)|dementia\s+(?:with\s+)?(?:wandering|elopement)|(?:wandering|elopement)\s+risk|psychiatric\s+(?:safety\s+risk|refusal\s+to\s+leave)|unsafe\s+to\s+leave\s+(?:home\s+)?unattended|confined\s+by\s+medical\s+order)\b/i;
-
-  const c2Re =
-    /\b(?:considerable\s+and\s+taxing(?:\s+effort)?|taxing\s+effort|normal\s+inability\s+to\s+leave(?:\s+(?:the\s+)?home)?|normally\s+unable\s+to\s+leave|unable\s+to\s+leave\s+(?:the\s+)?home(?:\s+without)?|rarely\s+leaves\s+(?:the\s+)?home|infrequent(?:ly)?\s+leaves\s+(?:the\s+)?home|leaves?\s+(?:the\s+)?home\s+(?:only\s+)?for\s+(?:medical|doctor|md|dialysis|healthcare)|medical\s+appointments?\s+only|absences?\s+from\s+(?:the\s+)?home\s+(?:are\s+)?infrequent)\b/i;
-
-  const noTaxingContraRe =
-    /\b(?:no\s+taxing\s+effort|(?:does|did)\s+not\s+require\s+(?:a\s+)?(?:considerable\s+and\s+)?taxing\s+effort|without\s+(?:any\s+)?taxing\s+effort|leaves?\s+(?:the\s+)?home\s+(?:easily|freely|regularly|daily|frequently|without\s+(?:difficulty|taxing\s+effort|assistance)))\b/i;
-
-  const indepDrivingContraRe =
-    /\b(?:drives?\s+(?:self|himself|herself|themselves|independently|daily|regularly|weekly|around\s+town|\d+\s+miles?|to\s+(?:the\s+)?(?:grocery|store|salon|gym|mall|errands?|work|golf|restaurant|friends?))|drove\s+(?:self|himself|herself|themselves|independently|\d+\s+miles?)|independent(?:ly)?\s+driving)\b/i;
-
-  const regularOutingContraRe =
-    /\b(?:walks?\s+(?:\d+(?:\.\d+)?\s*(?:miles?|mi\b)|over\s+a\s+mile|a\s+mile)\s+(?:daily|every\s+day|regularly|without\s+(?:an?\s+)?assistive\s+device)|takes?\s+(?:the\s+)?(?:city\s+)?bus\s+(?:downtown|regularly|daily|independently)|shops?\s+at\s+(?:costco|walmart|target|the\s+grocery|grocery\s+store|the\s+mall)\s+(?:independently|regularly|weekly|without)|(?:grocery\s+(?:store|shopping)|shopping\s+(?:mall|trip)|errands?)\s+(?:independently|twice\s+(?:a|this)\s+week|weekly|regularly|without\s+assistance)|(?:attends?|goes?\s+to)\s+(?:the\s+)?(?:gym|yoga|pilates|fitness\s+class|golf(?:ing)?)(?:\s+(?:regularly|weekly|\d+x|daily|independently))?|(?:regularly|frequently|independently)\s+(?:plays?\s+golf|golfing|attends?\s+gym|dines?\s+out|travels?|runs?\s+errands?)|gym\s+membership|traveling\s+independently|left\s+home\s+without\s+assistance)\b/i;
-
-  const salonFrequentIndepRe =
-    /\b(?:hair\s+salon|beauty\s+(?:salon|shop)|barber(?:\s+shop)?|restaurant)\b/i;
-  const permittedOutingRe =
-    /\b(?:church|synagogue|mosque|temple|religious\s+service|adult\s+day\s+care|wedding|funeral|graduation|family\s+reunion|dialysis|chemotherapy|radiation|wound\s+clinic|doctor'?s?\s+office|medical\s+(?:appointment|care|treatment))\b/i;
-  const assistedOrInfrequentRe =
-    /\b(?:occasional(?:ly)?|infrequent(?:ly)?|brief(?:ly)?|one[\s-]?time|rare(?:ly)?|accompanied|driven\s+by|taken\s+by|transported\s+by|wheelchair|walker|with\s+(?:spouse|wife|husband|daughter|son|family|caregiver|assist)|taxing\s+effort)\b/i;
-
-  const list = Array.isArray(analyzedClauses) ? analyzedClauses : [];
-  for (const clause of list) {
-    if (!clause || clause.section === 'pmh' || clause.temporality === 'historical') continue;
-    const text = String(clause.text ?? '').trim();
-    if (!text) continue;
-
-    // 1. Explicit negated taxing effort contradiction (evaluated even when polarity === 'negated')
-    if (
-      !contradiction_span &&
-      clause.temporality !== 'plan_or_goal' &&
-      clause.experiencer !== 'caregiver' &&
-      noTaxingContraRe.test(text)
-    ) {
-      contradiction_span = text;
-      continue;
-    }
-
-    // 2. Non-homebound independent activity contradictions (respects CMS Ch. 7 §30.1.1)
-    if (
-      !contradiction_span &&
-      clause.polarity === 'affirmed' &&
-      clause.temporality !== 'plan_or_goal' &&
-      clause.experiencer !== 'caregiver'
-    ) {
-      const dm = text.match(indepDrivingContraRe);
-      if (dm && !isSpanNegatedInClause(text, dm.index, dm[0].length)) {
-        contradiction_span = text;
-        continue;
-      }
-
-      const rm = text.match(regularOutingContraRe);
-      if (rm && !isSpanNegatedInClause(text, rm.index, rm[0].length) && !permittedOutingRe.test(text)) {
-        contradiction_span = text;
-        continue;
-      }
-
-      const sm = text.match(salonFrequentIndepRe);
-      if (
-        sm &&
-        !isSpanNegatedInClause(text, sm.index, sm[0].length) &&
-        !permittedOutingRe.test(text) &&
-        !assistedOrInfrequentRe.test(text) &&
-        /\b(?:independently|without\s+assistance|twice|weekly|regularly|daily|drove|drives)\b/i.test(
-          text
-        )
-      ) {
-        contradiction_span = text;
-        continue;
-      }
-    }
-
-    if (clause.temporality === 'plan_or_goal') continue;
-
-    // 3. Criterion 1 — Path A (device/assist/special transport) OR Path B (medical contraindication)
-    if (!criteria_1_span) {
-      const m1a = text.match(c1DeviceRe);
-      if (m1a && !isSpanNegatedInClause(text, m1a.index, m1a[0].length)) {
-        const before = text.slice(Math.max(0, m1a.index - 36), m1a.index);
-        const isWithoutDevice =
-          /\b(?:without|w\/o|no|independent(?:ly)?\s+(?:of|without)|does\s+not\s+(?:use|require|need))\s+(?:an?\s+)?$/i.test(
-            before
-          );
-        if (!isWithoutDevice) {
-          criteria_1_span = text;
-        }
-      }
-      if (!criteria_1_span) {
-        const m1b = text.match(c1MedicalContraRe);
-        if (
-          m1b &&
-          clause.polarity === 'affirmed' &&
-          !isSpanNegatedInClause(text, m1b.index, m1b[0].length)
-        ) {
-          criteria_1_span = text;
-        }
-      }
-    }
-
-    // 4. Criterion 2 — affirmed only; rejects bare conclusionary "homebound status confirmed" and exercise "short duration"
-    if (!criteria_2_span && clause.polarity === 'affirmed') {
-      const m2 = text.match(c2Re);
-      if (m2 && !isSpanNegatedInClause(text, m2.index, m2[0].length)) {
-        criteria_2_span = text;
-      }
-    }
-  }
-
-  return { criteria_1_span, criteria_2_span, contradiction_span };
+function extractHomeboundEvidence(analyzedClauses) {
+  return extractHomeboundEvidenceFromClauses(analyzedClauses);
 }
 
 const SKILLED_CUE_RE =
@@ -820,9 +705,10 @@ export function evaluateClinicalNote(opts = {}) {
 
   const safePocContext = pocPhi.redactedPocContext;
 
-  // 2. Single-pass clinical document parsing & ConText/NegEx clause analysis
+  // 2. Single-pass clinical document parsing, ConText/NegEx clause analysis & precaution resolution
   const parsedDoc = parseClinicalDocument(phiCheck.redactedText);
   const analyzedClauses = analyzeClauses(parsedDoc);
+  const resolvedPrecautions = resolveActivePrecautionPacks(parsedDoc, analyzedClauses, safePocContext);
 
   // 3. Lexical BM25F RAG retrieval against redacted text
   const rag = retrieveGuidelines(phiCheck.redactedText, corpus, { mode: normalizedMode });
@@ -914,6 +800,7 @@ export function evaluateClinicalNote(opts = {}) {
     billing,
     hhBilling,
     grounding,
+    resolvedPrecautions,
     findings,
     fhirBundle,
     fhirValidation,
