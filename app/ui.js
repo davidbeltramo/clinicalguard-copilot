@@ -219,7 +219,7 @@ const state = {
   simulatedHallucinationMeta: null,
   caseLoadedAt: Date.now(),
   aiMode: 'offline',
-  byokEndpoint: '',
+  byokEndpoint: 'https://clinicalguard-copilot-api.david-beltramo.workers.dev/api/extract-clinical',
   byokKey: '',
   tieChoiceCode: null,
   tier2Confirmed: false,
@@ -3682,6 +3682,7 @@ async function init() {
   cacheDom();
   initTheme();
   populateOverrideReasons();
+  el.byokEndpoint.value = state.byokEndpoint;
   syncEngineModeUI();
   closeAllOverlays({ restoreFocus: false });
   bindEvents();

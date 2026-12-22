@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' https: http://127.0.0.1:* http://localhost:*; base-uri 'self'; form-action 'none';">
   <meta name="description" content="ClinicalGuard: Zero-PHI Outpatient-first clinical AI safety &amp; note review engine with pluggable Outpatient Ortho (Part B) and Home Health PT (Part A) rule packs, grounded RAG citations, deterministic safety and 8-Minute Rule billing validators, HL7 FHIR R4 assembly, and a 100-case eval harness.">
+  <meta name="author" content="David Beltramo, PT, DPT">
   <title>ClinicalGuard — Clinical Note Review</title>
   <meta property="og:type" content="website">
   <meta property="og:url" content="https://davidbeltramo.github.io/clinicalguard-copilot/">
@@ -104,7 +105,7 @@
           <div class="byok-config" id="byokConfig" hidden>
             <div>
               <label for="byokEndpoint" class="field-label">Proxy Worker endpoint URL</label>
-              <input id="byokEndpoint" type="url" class="field-input" placeholder="https://your-worker.workers.dev/api/extract-clinical" autocomplete="off">
+              <input id="byokEndpoint" type="url" class="field-input" value="https://clinicalguard-copilot-api.david-beltramo.workers.dev/api/extract-clinical" placeholder="https://clinicalguard-copilot-api.david-beltramo.workers.dev/api/extract-clinical" autocomplete="off">
             </div>
             <div>
               <label for="byokKey" class="field-label">Optional Gemini API key (in memory only)</label>
@@ -394,6 +395,6 @@
     </div>
   </div>
 
-  <script type="module" src="./app/ui.js?v=6"></script>
+  <script type="module" src="./app/ui.js?v=7"></script>
 </body>
 </html>
