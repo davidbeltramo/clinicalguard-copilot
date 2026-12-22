@@ -1735,16 +1735,31 @@ export function detectPocRegionMismatch(
     return pocRegions.some((r) => r.jointRe.test(romText) || r.clinicalRe.test(romText));
   });
 
-  const hasPocSubjective = hasAffirmativeRegionInClauses(effectiveSubjClauses, pocRegions);
-  const hasPocObjective =
-    hasPocRomEntry || hasAffirmativeRegionInClauses(effectiveObjClauses, pocRegions);
-  const hasPocTreatment = hasAffirmativeRegionInClauses(effectiveTxClauses, pocRegions);
-  const hasAnyPocBodyAck = hasPocSubjective || hasPocObjective || hasPocTreatment;
+  const hasPocObjRomMention =
+    hasPocRomEntry ||
+    effectiveObjClauses.some((c) => {
+      const text = c.text || '';
+      if (
+        !/\b(?:arom|prom|aarom|rom|goniometr\w*|flex(?:ion)?|ext(?:ension)?|abd(?:uction)?|add(?:uction)?|dorsiflexion|plantarflexion|rotation)\b/i.test(
+          text
+        )
+      ) {
+        return false;
+      }
+      return pocRegions.some((r) => r.jointRe.test(text));
+    });
 
-  const isExemptRegion = (regionId) => {
+  const hasPocSubjective = hasAffirmativeRegionInClauses(effectiveSubjClauses, pocRegions);
+  const hasPocTreatment = hasAffirmativeRegionInClauses(effectiveTxClauses, pocRegions);
+
+  const isExemptRegion = (regionId, sectionKind = 'rom') => {
     if (pocIds.has(regionId)) return true;
     if (allowedReferredIds.has(regionId)) return true;
-    if (allowedRiIds.has(regionId) && hasAnyPocBodyAck) return true;
+    if (allowedRiIds.has(regionId)) {
+      if (sectionKind === 'rom') return hasPocObjRomMention;
+      if (sectionKind === 'tx') return hasPocTreatment;
+      if (sectionKind === 'subj') return hasPocSubjective || (hasPocObjRomMention && hasPocTreatment);
+    }
     return false;
   };
 
@@ -1794,7 +1809,7 @@ export function detectPocRegionMismatch(
     }
 
     const offRegion = ANATOMICAL_REGIONS.find((r) => !pocIds.has(r.id) && r.jointRe.test(romText));
-    if (offRegion && !isExemptRegion(offRegion.id) && !offRomByRegion.has(offRegion.id)) {
+    if (offRegion && !isExemptRegion(offRegion.id, 'rom') && !offRomByRegion.has(offRegion.id)) {
       offRomByRegion.set(offRegion.id, { region: offRegion, span: quote });
     }
   }
@@ -1817,7 +1832,7 @@ export function detectPocRegionMismatch(
           continue;
         }
         const region = matchRegionByToken(rm[2] || rm[3] || rm[4]);
-        if (!region || isExemptRegion(region.id)) continue;
+        if (!region || isExemptRegion(region.id, 'rom')) continue;
         if (!offRomByRegion.has(region.id)) {
           offRomByRegion.set(region.id, {
             region,
@@ -1829,7 +1844,7 @@ export function detectPocRegionMismatch(
   }
 
   const offRomHits = Array.from(offRomByRegion.values());
-  const hasRomMismatch = offRomHits.length > 0 && !hasPocObjective;
+  const hasRomMismatch = offRomHits.length > 0 && !hasPocObjRomMention;
   if (hasRomMismatch) {
     for (const hit of offRomHits) {
       offRegionMap.set(hit.region.id, hit.region.label);
@@ -1872,7 +1887,7 @@ export function detectPocRegionMismatch(
         }
 
         const region = matchRegionByToken(tm[2]);
-        if (!region || isExemptRegion(region.id)) continue;
+        if (!region || isExemptRegion(region.id, 'tx')) continue;
 
         const span = rawClause.slice(tm.index, tm.index + tm[0].length).trim();
         const prev = offTxByRegion.get(region.id);
@@ -1909,7 +1924,7 @@ export function detectPocRegionMismatch(
         continue;
       }
       const region = matchRegionByToken(sm[2]);
-      if (!region || isExemptRegion(region.id)) continue;
+      if (!region || isExemptRegion(region.id, 'subj')) continue;
       offSubjHits.push({ region, span: rawClause.slice(sm.index, sm.index + sm[0].length).trim() });
     }
   }

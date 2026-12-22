@@ -10,7 +10,8 @@
     "eval:30": "node eval/run_eval.mjs --suite=30",
     "test:mutants": "node eval/test_eval_harness.mjs",
     "test:worker": "node eval/test_worker.mjs",
-    "test": "node eval/run_eval.mjs && node eval/test_eval_harness.mjs && node eval/test_worker.mjs",
+    "test:freetext": "node eval/test_freetext.mjs",
+    "test": "node eval/run_eval.mjs && node eval/test_eval_harness.mjs && node eval/test_worker.mjs && node eval/test_freetext.mjs",
     "serve": "python -m http.server 8788"
   }
 }

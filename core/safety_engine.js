@@ -816,6 +816,11 @@ const PE_PATTERNS = [
 const ACUTE_RESTING_DYSPNEA_RE =
   /\b(?:(?:sudden|acute|new[- ]onset|abrupt)\s+(?:onset\s+)?(?:shortness\s+of\s+breath|short\s+of\s+breath|dyspnea|\bsob\b)|(?:shortness\s+of\s+breath|short\s+of\s+breath|dyspnea|\bsob\b)\s+at\s+rest|acute\s+respiratory\s+distress|(?:cannot|can'?t|unable\s+to)\s+catch\s+(?:my|his|her|their)?\s*breath)\b/i;
 
+const GENERAL_DYSPNEA_RE = /\b(?:shortness\s+of\s+breath|short\s+of\s+breath|dyspnea|\bsob\b)\b/i;
+
+const CALF_PAIN_SYMPTOM_RE =
+  /\b(?:(?:left|right|r\.?|l\.?|unilateral|new|acute)?\s*(?:calf|lower\s+leg|thigh|popliteal)\s+(?:pain|ache|aching|throbbing|cramp(?:ing)?|tenderness|tightness)|(?:pain|ache|aching|throbbing|tenderness)\s+in\s+(?:the\s+|my\s+|his\s+|her\s+|their\s+)?(?:left\s+|right\s+)?(?:calf|lower\s+leg|thigh))\b/i;
+
 const ACS_CARDIAC_PATTERNS = [
   /\b(?:(?:substernal|crushing|squeezing|central|acute|new|exertional|anginal|radiating)\s+)?chest\s+(?:pain|tightness|pressure|heaviness|discomfort|hurts?|aches?|aching)\b/i,
   /\bchest\s+feels?\s+(?:tight|heavy|squeezed|crushed)\b/i,
@@ -1226,6 +1231,40 @@ export function detectClinicalRedFlags(
   if (dyspneaHits.length > 0) {
     cpHits.push(...dyspneaHits);
     if (!cpSubtype) cpSubtype = 'PE';
+  }
+
+  // Suspected PE sentinel pair: non-homebound, non-exertional dyspnea co-occurring with affirmed calf/leg pain
+  // (in post-op / same-clause context) or confirmed DVT signs.
+  if (!isAnticoagClearedDvt && cpHits.length === 0) {
+    const generalDyspneaHits = findMatchesAcrossClauses(
+      activeClauses,
+      [GENERAL_DYSPNEA_RE],
+      (clause) => clause.section !== 'homebound' && !HOMEBOUND_EXERTIONAL_DYSPNEA_RE.test(clause.text)
+    );
+    if (generalDyspneaHits.length > 0) {
+      const calfPainHits = hasBenignMskCalfContext
+        ? []
+        : findMatchesAcrossClauses(activeClauses, [CALF_PAIN_SYMPTOM_RE]);
+      const sameClausePair = generalDyspneaHits.find((dh) =>
+        calfPainHits.some((ch) => ch.clause === dh.clause)
+      );
+      if (sameClausePair) {
+        const ch = calfPainHits.find((x) => x.clause === sameClausePair.clause);
+        const start = Math.min(ch.index, sameClausePair.index);
+        const end = Math.max(
+          ch.index + ch.match[0].length,
+          sameClausePair.index + sameClausePair.match[0].length
+        );
+        cpHits.push({
+          span: sameClausePair.clause.text.slice(start, end).trim() || sameClausePair.span,
+          clause: sameClausePair.clause,
+        });
+        cpSubtype = 'PE';
+      } else if (dvtHits.length > 0 || (isPostOp && calfPainHits.length > 0 && !vitals.isCopdPhenotype)) {
+        cpHits.push(generalDyspneaHits[0]);
+        cpSubtype = 'PE';
+      }
+    }
   }
 
   // 3B. Acute Cardiac / ACS / Exertional Syncope
