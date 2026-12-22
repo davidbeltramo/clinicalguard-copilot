@@ -1,0 +1,16 @@
+{
+  "name": "clinicalguard-copilot",
+  "version": "2.0.0",
+  "license": "MIT",
+  "private": true,
+  "type": "module",
+  "description": "Zero-PHI Outpatient-first Clinical AI Safety & Note Review Engine with pluggable Outpatient Ortho (Part B) and Home Health PT (Part A) rule packs, 12-category linear-time PHI guard, ConText clinical clause engine, mode-isolated 15-chunk BM25F RAG, JSON-mode structured extraction contract, deterministic safety/anatomy/billing validators, RFC 4122 HL7 FHIR R4 assembly, enforced progressive authority, 100-case adversarial eval suite, 5-mutant harness meta-tests, and Cloudflare Worker parity suite.",
+  "scripts": {
+    "eval": "node eval/run_eval.mjs",
+    "eval:30": "node eval/run_eval.mjs --suite=30",
+    "test:mutants": "node eval/test_eval_harness.mjs",
+    "test:worker": "node eval/test_worker.mjs",
+    "test": "node eval/run_eval.mjs && node eval/test_eval_harness.mjs && node eval/test_worker.mjs",
+    "serve": "python -m http.server 8788"
+  }
+}

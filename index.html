@@ -1,0 +1,378 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' https: http://127.0.0.1:* http://localhost:*; base-uri 'self'; form-action 'none';">
+  <meta name="description" content="ClinicalGuard: Zero-PHI Outpatient-first clinical AI safety &amp; note review engine with pluggable Outpatient Ortho (Part B) and Home Health PT (Part A) rule packs, grounded RAG citations, deterministic safety and 8-Minute Rule billing validators, HL7 FHIR R4 assembly, and a 100-case eval harness.">
+  <title>ClinicalGuard — Clinical Note Review</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230F766E'/%3E%3Cpath d='M16 5.5L25 9.2V16C25 21.8 21.1 26.2 16 28C10.9 26.2 7 21.8 7 16V9.2L16 5.5Z' fill='none' stroke='%23FFFFFF' stroke-width='2.2' stroke-linejoin='round'/%3E%3Cpath d='M16 11.5V20.5M11.5 16H20.5' stroke='%23FFFFFF' stroke-width='2.2' stroke-linecap='round'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="./app/tokens.css?v=5">
+  <link rel="stylesheet" href="./app/styles.css?v=5">
+</head>
+<body>
+  <a class="skip-link" href="#mainWorkspace">Skip to workspace</a>
+
+  <!-- Single 54px Top Bar -->
+  <header class="topbar" id="siteHeader" role="banner">
+    <div class="topbar-inner">
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true">
+          <svg width="15" height="15" viewBox="0 0 16 16" fill="none">
+            <path d="M8 1.6L13 3.7V7.6C13 10.9 10.8 13.4 8 14.5C5.2 13.4 3 10.9 3 7.6V3.7L8 1.6Z" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/>
+            <path d="M8 5.2V10.4M5.4 7.8H10.6" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
+          </svg>
+        </span>
+        <span class="brand-name">ClinicalGuard</span>
+      </div>
+
+      <div class="topbar-center">
+        <div class="case-select-wrap">
+          <label for="caseSelect" class="sr-only">Select sample clinical case</label>
+          <select id="caseSelect" class="case-select" aria-label="Select sample clinical case"></select>
+          <span class="select-chevron" aria-hidden="true">
+            <svg width="14" height="14" viewBox="0 0 16 16" fill="none">
+              <path d="M4.5 6.25L8 9.75L11.5 6.25" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+            </svg>
+          </span>
+        </div>
+
+        <div class="pack-select-wrap">
+          <label for="rulePackSelect" class="sr-only">Clinical rule pack</label>
+          <select id="rulePackSelect" class="pack-select" aria-label="Clinical rule pack">
+            <option value="outpatient_ortho">Outpatient Ortho (Part B)</option>
+            <option value="home_health_oasis">Home Health PT (Part A)</option>
+          </select>
+          <span class="select-chevron" aria-hidden="true">
+            <svg width="13" height="13" viewBox="0 0 16 16" fill="none">
+              <path d="M4.5 6.25L8 9.75L11.5 6.25" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+            </svg>
+          </span>
+        </div>
+      </div>
+
+      <div class="topbar-right">
+        <button type="button" class="nav-link" id="openBriefBtn">Brief</button>
+        <button type="button" class="nav-link tabular" id="openEvalsBtn">Evals <span id="evalNavCount">--/100</span></button>
+        <button type="button" class="nav-link" id="openAuditBtn">Audit <span class="nav-count" id="auditNavCount">0</span></button>
+        <button type="button" class="icon-btn" id="themeToggleBtn" aria-label="Switch to dark mode" title="Toggle theme">
+          <svg id="themeIconSun" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="display:none">
+            <circle cx="12" cy="12" r="4"/>
+            <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/>
+          </svg>
+          <svg id="themeIconMoon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>
+          </svg>
+        </button>
+        <button type="button" class="icon-btn" id="settingsBtn" aria-label="Engine settings" aria-expanded="false" aria-controls="settingsPopover" title="Engine settings">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="3"/>
+            <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.604.852.997 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>
+          </svg>
+        </button>
+
+        <div class="settings-popover" id="settingsPopover" role="region" aria-label="Evaluation engine settings" aria-hidden="true" inert tabindex="-1">
+          <p class="popover-title">Evaluation engine</p>
+          <button type="button" class="engine-option active" id="engineLocalBtn" aria-pressed="true">
+            <span class="engine-dot" aria-hidden="true"></span>
+            <div>
+              <p class="engine-label">Local deterministic</p>
+              <p class="engine-desc">Default $0 mode. Runs locally in browser with zero network requests and zero PHI leaving the device.</p>
+            </div>
+          </button>
+          <button type="button" class="engine-option" id="engineByokBtn" aria-pressed="false">
+            <span class="engine-dot" aria-hidden="true"></span>
+            <div>
+              <p class="engine-label">Live Worker / Gemini BYOK</p>
+              <p class="engine-desc">Optional proxy extraction. Dispatches over HTTPS only after the local PHI guard confirms zero matches across note and POC.</p>
+            </div>
+          </button>
+
+          <div class="byok-config" id="byokConfig" hidden>
+            <div>
+              <label for="byokEndpoint" class="field-label">Proxy Worker endpoint URL</label>
+              <input id="byokEndpoint" type="url" class="field-input" placeholder="https://your-worker.workers.dev/api/extract-clinical" autocomplete="off">
+            </div>
+            <div>
+              <label for="byokKey" class="field-label">Optional Gemini API key (in memory only)</label>
+              <input id="byokKey" type="password" class="field-input" placeholder="Sent via X-Gemini-Api-Key; never persisted" autocomplete="off">
+            </div>
+            <div class="byok-footer">
+              <span class="byok-status" id="byokStatus" aria-live="polite">Local deterministic active</span>
+              <button type="button" class="btn btn-ghost btn-sm" id="clearByokBtn">Clear config</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <div class="load-error" id="loadErrorBanner" role="alert" hidden>
+    <div class="load-error-box">
+      <strong>Unable to load local datasets</strong>
+      <span id="loadErrorText"></span>
+    </div>
+  </div>
+
+  <!-- Main 2-Column Split Workspace -->
+  <main id="mainWorkspace" class="workspace">
+    <!-- Left Column: Input -->
+    <section class="col-left" aria-label="Clinical note input">
+      <!-- 1-Line Collapsible Plan of Care Bar -->
+      <div class="card">
+        <div class="poc-bar">
+          <div class="poc-summary" id="pocSummary"></div>
+          <button type="button" class="btn btn-ghost btn-sm" id="pocEditBtn" aria-expanded="false" aria-controls="pocForm">Edit</button>
+        </div>
+        <div class="poc-form" id="pocForm">
+          <div>
+            <label for="pocSide" class="field-label">Treated side</label>
+            <select id="pocSide" class="field-select">
+              <option value="R">Right</option>
+              <option value="L">Left</option>
+              <option value="bilateral">Bilateral</option>
+              <option value="unclear">Unspecified</option>
+            </select>
+          </div>
+          <div>
+            <label for="pocVisits" class="field-label" id="pocVisitsLabel">Visits since PN</label>
+            <input id="pocVisits" type="number" min="0" max="200" class="field-input tabular">
+          </div>
+          <div>
+            <label for="pocPrecautions" class="field-label">Active precautions</label>
+            <input id="pocPrecautions" type="text" class="field-input" placeholder="None">
+          </div>
+          <div class="poc-field-wide">
+            <label for="pocDiagnosis" class="field-label">Diagnosis</label>
+            <input id="pocDiagnosis" type="text" class="field-input">
+          </div>
+        </div>
+      </div>
+
+      <!-- Clinical Note Card -->
+      <div class="card">
+        <div class="note-header">
+          <div class="note-title-group">
+            <h1 class="section-title">Visit note</h1>
+            <span class="word-count" id="wordCount">0 words</span>
+          </div>
+          <button type="button" class="btn-link" id="resetSampleBtn">Reset sample</button>
+        </div>
+
+        <div class="note-privacy-bar">
+          <span class="privacy-status" id="privacyStatus" aria-live="polite">
+            <span class="status-dot safe" aria-hidden="true"></span>
+            <span>Synthetic Demo PHI Guard · No patterns matched</span>
+          </span>
+          <div class="privacy-actions">
+            <button type="button" class="btn btn-ghost btn-sm" id="tryPhiBtn">Try PHI check</button>
+            <button type="button" class="btn btn-ghost btn-sm" id="tryHallucinationBtn">Test hallucination catch</button>
+          </div>
+        </div>
+
+        <div class="phi-alert" id="phiAlert" role="alert">
+          <div class="phi-alert-body">
+            <p class="phi-alert-title" id="phiAlertTitle">PHI detected locally — blocked from external processing</p>
+            <div class="phi-tokens" id="phiTokens"></div>
+          </div>
+          <button type="button" class="btn btn-danger btn-sm" id="redactPhiBtn">Redact &amp; re-check</button>
+        </div>
+
+        <div class="hallucination-alert" id="hallucinationAlert" role="status" aria-live="polite">
+          <div class="hallucination-alert-body">
+            <p class="hallucination-alert-title" id="hallucinationAlertTitle">Simulated hostile LLM extraction active — hallucinations caught locally</p>
+            <div class="hallucination-tokens" id="hallucinationTokens"></div>
+          </div>
+          <button type="button" class="btn btn-secondary btn-sm" id="resetHallucinationBtn">Reset simulation</button>
+        </div>
+
+        <div class="note-editor-wrap">
+          <label for="noteTextarea" class="sr-only">Clinical visit note text</label>
+          <textarea id="noteTextarea" class="note-textarea" spellcheck="true" placeholder="Paste or enter a synthetic physical therapy visit note..."></textarea>
+        </div>
+
+        <div class="note-footer">
+          <span class="note-footer-hint" id="liveCheckHint" aria-live="polite">Auto-checks locally as you type</span>
+          <button type="button" class="btn btn-secondary btn-sm" id="checkNoteBtn">Check note</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Right Column: Triage & Sign-Off -->
+    <section class="col-right" aria-label="Clinical verification and sign-off">
+      <!-- Verdict & Progressive Sign-Off Card -->
+      <div class="card verdict-card" id="verdictCard">
+        <div class="verdict-top">
+          <span class="tier-pill tier-1" id="tierPill">
+            <span class="status-dot safe" aria-hidden="true"></span>
+            <span id="tierLabel">Ready to sign</span>
+          </span>
+          <div class="verdict-metrics" id="verdictMetrics"></div>
+        </div>
+        <p class="verdict-summary" id="verdictSummary" aria-live="polite"></p>
+
+        <label class="tier2-confirm-row" id="tier2ConfirmRow" hidden>
+          <input type="checkbox" id="tier2ConfirmCheckbox">
+          <span>I have reviewed and confirmed these Tier 2 items</span>
+        </label>
+
+        <div class="signoff-bar">
+          <button type="button" class="btn btn-primary" id="approveBtn">Approve &amp; sign</button>
+          <button type="button" class="btn btn-secondary" id="editActionBtn">Edit</button>
+          <button type="button" class="btn btn-ghost" id="overrideActionBtn">Override</button>
+          <span class="signoff-helper" id="signoffHelper" hidden>Resolve safety block or override with rationale</span>
+        </div>
+
+        <div class="override-panel" id="overridePanel">
+          <div class="override-grid">
+            <div>
+              <label for="overrideReason" class="field-label">Reason</label>
+              <select id="overrideReason" class="field-select"></select>
+            </div>
+            <div>
+              <label for="overrideRationale" class="field-label" id="rationaleLabel">Clinical rationale (required, min 12 chars)</label>
+              <input id="overrideRationale" type="text" class="field-input" required minlength="12" aria-describedby="overrideRationaleError" placeholder="Document clinical justification for the audit log (min 12 chars)">
+              <p class="field-error" id="overrideRationaleError" role="alert" hidden></p>
+            </div>
+          </div>
+          <div class="override-actions">
+            <button type="button" class="btn btn-primary btn-sm" id="confirmOverrideBtn">Confirm override</button>
+            <button type="button" class="btn btn-ghost btn-sm" id="cancelOverrideBtn">Cancel</button>
+          </div>
+        </div>
+
+        <div class="signoff-confirmed" id="signoffConfirmed" role="status">
+          <svg id="signoffIconCheck" width="15" height="15" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+            <path d="M3.5 8.2L6.5 11.2L12.5 5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+          <svg id="signoffIconAudit" width="15" height="15" viewBox="0 0 16 16" fill="none" aria-hidden="true" style="display:none">
+            <path d="M8 2.2L14.2 13.2H1.8L8 2.2Z" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/>
+            <path d="M8 6.4V9.6M8 11.4H8.01" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
+          </svg>
+          <span id="signoffConfirmedText">Signed off and recorded in audit log.</span>
+        </div>
+      </div>
+
+      <!-- Exceptions-First Findings -->
+      <div id="findingsContainer"></div>
+
+      <!-- Verified Data Card -->
+      <div class="card" id="verifiedDataCard">
+        <div class="data-section" id="romSection"></div>
+        <div class="data-section" id="domainSection"></div>
+      </div>
+
+      <!-- Quiet Footer Action Row -->
+      <div class="right-footer">
+        <button type="button" class="btn btn-secondary btn-sm" id="openGuidelinesBtn">Supporting guidelines (0)</button>
+        <button type="button" class="btn btn-secondary btn-sm" id="openFhirBtn">
+          <span class="footer-dot" id="fhirFooterDot" aria-hidden="true"></span>
+          <span id="fhirFooterLabel">FHIR R4 bundle · Valid</span>
+        </button>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer" id="siteFooter" role="contentinfo">
+    <p class="footer-line"><strong>Non-Device Clinical Documentation Prototype (FDA 21st Century Cures §3060(a) Scope):</strong> For asynchronous documentation verification &amp; portfolio demonstration only — not an FDA-cleared medical device and never a substitute for independent licensed clinician judgment, diagnosis, or medical orders.</p>
+    <p class="footer-line">100% synthetic clinical scenarios &amp; public CMS / APTA / AAOS / HL7 FHIR R4 references. Never enter real patient PHI.</p>
+    <p class="footer-line footer-attribution">Built by David Beltramo, PT, DPT · <a href="https://github.com/davidbeltramo/clinicalguard-copilot" target="_blank" rel="noopener noreferrer">Source &amp; Product Spec (GitHub ↗)</a> · <a href="https://www.linkedin.com/in/david-beltramo-320601267/" target="_blank" rel="noopener noreferrer">LinkedIn ↗</a></p>
+  </footer>
+
+  <!-- Slide-Over Backdrop -->
+  <div class="overlay" id="drawerOverlay"></div>
+
+  <!-- Right Slide-Over Drawer: Product & Architecture Brief -->
+  <aside class="drawer" id="briefDrawer" role="dialog" aria-modal="true" aria-labelledby="briefDrawerTitle" aria-hidden="true" inert tabindex="-1">
+    <div class="drawer-header">
+      <div>
+        <h2 class="drawer-title" id="briefDrawerTitle">Product &amp; architecture brief</h2>
+        <div class="drawer-subtitle">60-second walkthrough, deterministic design boundary &amp; rollout gates</div>
+      </div>
+      <button type="button" class="icon-btn" data-close-drawer aria-label="Close brief drawer">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
+          <path d="M18 6L6 18M6 6l12 12"/>
+        </svg>
+      </button>
+    </div>
+    <div class="drawer-body" id="briefDrawerBody"></div>
+  </aside>
+
+  <!-- Right Slide-Over Drawer: Guidelines -->
+  <aside class="drawer" id="guidelinesDrawer" role="dialog" aria-modal="true" aria-labelledby="guidelinesDrawerTitle" aria-hidden="true" inert tabindex="-1">
+    <div class="drawer-header">
+      <div>
+        <h2 class="drawer-title" id="guidelinesDrawerTitle">Supporting guidelines</h2>
+        <div class="drawer-subtitle" id="guidelinesDrawerSub">Retrieved locally from public CMS, APTA, AAOS, and HL7 excerpts</div>
+      </div>
+      <button type="button" class="icon-btn" data-close-drawer aria-label="Close guidelines drawer">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
+          <path d="M18 6L6 18M6 6l12 12"/>
+        </svg>
+      </button>
+    </div>
+    <div class="drawer-body" id="guidelinesDrawerBody"></div>
+  </aside>
+
+  <!-- Right Slide-Over Drawer: FHIR R4 Bundle -->
+  <aside class="drawer" id="fhirDrawer" role="dialog" aria-modal="true" aria-labelledby="fhirDrawerTitle" aria-hidden="true" inert tabindex="-1">
+    <div class="drawer-header">
+      <div>
+        <h2 class="drawer-title" id="fhirDrawerTitle">FHIR R4 bundle</h2>
+        <div class="drawer-subtitle" id="fhirDrawerSub">Zero-PHI HL7 FHIR R4 collection payload</div>
+      </div>
+      <button type="button" class="icon-btn" data-close-drawer aria-label="Close FHIR drawer">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
+          <path d="M18 6L6 18M6 6l12 12"/>
+        </svg>
+      </button>
+    </div>
+    <div class="drawer-body">
+      <div class="fhir-toolbar">
+        <span class="status-tag pass" id="fhirValidationTag">Schema valid</span>
+        <button type="button" class="btn btn-secondary btn-sm" id="copyFhirBtn">Copy JSON</button>
+      </div>
+      <div class="fhir-resource-pills" id="fhirResourcePills"></div>
+      <pre class="json-pre" id="fhirJsonPre" tabindex="0"></pre>
+    </div>
+  </aside>
+
+  <!-- Modal: Evaluation Suite -->
+  <div class="modal-wrap" id="evalsModal" role="dialog" aria-modal="true" aria-labelledby="evalsModalTitle" aria-hidden="true" inert tabindex="-1">
+    <div class="modal">
+      <div class="modal-header">
+        <div>
+          <h2 class="drawer-title" id="evalsModalTitle">Evaluation suite</h2>
+          <div class="drawer-subtitle" id="evalsModalSub">Automated release-gate scorecard across grounding, billing, safety, specificity, PHI, RAG, and FHIR</div>
+        </div>
+        <button type="button" class="icon-btn" data-close-modal aria-label="Close evaluation modal">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
+            <path d="M18 6L6 18M6 6l12 12"/>
+          </svg>
+        </button>
+      </div>
+      <div class="modal-body" id="evalsModalBody"></div>
+    </div>
+  </div>
+
+  <!-- Modal: Audit Log -->
+  <div class="modal-wrap" id="auditModal" role="dialog" aria-modal="true" aria-labelledby="auditModalTitle" aria-hidden="true" inert tabindex="-1">
+    <div class="modal">
+      <div class="modal-header">
+        <div>
+          <h2 class="drawer-title" id="auditModalTitle">Review audit log</h2>
+          <div class="drawer-subtitle">Local session telemetry stored in browser storage only</div>
+        </div>
+        <button type="button" class="icon-btn" data-close-modal aria-label="Close audit modal">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
+            <path d="M18 6L6 18M6 6l12 12"/>
+          </svg>
+        </button>
+      </div>
+      <div class="modal-body" id="auditModalBody"></div>
+    </div>
+  </div>
+
+  <script type="module" src="./app/ui.js?v=5"></script>
+</body>
+</html>

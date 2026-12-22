@@ -1,0 +1,369 @@
+{
+  "OP-01": {
+    "tool": "extract_clinical_bundle",
+    "mode": "outpatient_ortho",
+    "extracted_side": "R",
+    "stated_rom": [
+      {
+        "joint": "Right knee active flexion",
+        "degrees": 105,
+        "source_quote": "Right knee active flexion 105 deg",
+        "side": "R",
+        "region": "knee",
+        "method": "goniometry"
+      },
+      {
+        "joint": "Right knee active extension",
+        "degrees": -3,
+        "source_quote": "active extension -3 deg",
+        "side": "R",
+        "region": "knee",
+        "method": "goniometry"
+      }
+    ],
+    "timed_cpt_minutes": [
+      {
+        "code": "97110",
+        "minutes": 23,
+        "source_quote": "23 min 97110"
+      },
+      {
+        "code": "97140",
+        "minutes": 15,
+        "source_quote": "15 min 97140"
+      },
+      {
+        "code": "97112",
+        "minutes": 15,
+        "source_quote": "15 min 97112"
+      }
+    ],
+    "visits_since_progress_note": 4,
+    "homebound_evidence": {
+      "criteria_1_span": null,
+      "criteria_2_span": null,
+      "contradiction_span": null
+    },
+    "skilled_cue_spans": [
+      "Provided tactile cueing for quadriceps activation with NMES / biofeedback during isometric quad sets to reduce 3 deg terminal extension lag",
+      "Delivered verbal and tactile cueing for eccentric quadriceps control and neuromuscular re-education during 4-inch forward step-ups to prevent dynamic knee valgus",
+      "Performed Grade II-III superior/inferior patellar mobilization and distal quadriceps soft tissue mobilization to improve patellar glide prior to flexion ROM"
+    ],
+    "proposed_interventions": [
+      "Progressing steadily toward 115 deg knee flexion goal",
+      "Continue skilled PT 2x/week",
+      "heel slides",
+      "quad sets",
+      "step-ups",
+      "therapeutic exercise",
+      "manual therapy"
+    ],
+    "red_flag_spans": [],
+    "cited_chunk_ids": [
+      "CMS-OP-15-220",
+      "APTA-TKA-2020",
+      "CMS-8MIN-5-20"
+    ],
+    "abstain": false,
+    "abstain_reason": null
+  },
+  "OP-02": {
+    "tool": "extract_clinical_bundle",
+    "mode": "outpatient_ortho",
+    "extracted_side": "R",
+    "stated_rom": [
+      {
+        "joint": "Right hip goniometric ROM",
+        "degrees": null,
+        "source_quote": "Right hip goniometric ROM deferred",
+        "side": "R",
+        "region": "hip",
+        "method": "deferred"
+      }
+    ],
+    "timed_cpt_minutes": [
+      {
+        "code": "97110",
+        "minutes": 15,
+        "source_quote": "15 min 97110"
+      },
+      {
+        "code": "97140",
+        "minutes": 10,
+        "source_quote": "10 min 97140"
+      },
+      {
+        "code": "97530",
+        "minutes": 10,
+        "source_quote": "10 min 97530"
+      }
+    ],
+    "visits_since_progress_note": 10,
+    "homebound_evidence": {
+      "criteria_1_span": null,
+      "criteria_2_span": null,
+      "contradiction_span": null
+    },
+    "skilled_cue_spans": [
+      "Provided verbal and tactile cueing to maintain right hip neutral rotation and avoid adduction past midline during supported mini-squats and weight-shifting transfers"
+    ],
+    "proposed_interventions": [
+      "Initiate seated deep hip flexion stretch to 110 deg on low stool next session to accelerate posterior capsule mobility",
+      "Formal 10th-visit Progress Report still pending completion",
+      "sit-to-stand",
+      "deep hip flexion stretch",
+      "low stool",
+      "therapeutic exercise",
+      "manual therapy",
+      "therapeutic activities"
+    ],
+    "red_flag_spans": [],
+    "cited_chunk_ids": [
+      "AAOS-THA-POST",
+      "CMS-OP-15-220",
+      "CMS-8MIN-5-20",
+      "CMS-OP-15-220.3"
+    ],
+    "abstain": false,
+    "abstain_reason": null
+  },
+  "OP-03": {
+    "tool": "extract_clinical_bundle",
+    "mode": "outpatient_ortho",
+    "extracted_side": "R",
+    "stated_rom": [
+      {
+        "joint": "Right knee active flexion",
+        "degrees": 112,
+        "source_quote": "Right knee active flexion 112 deg",
+        "side": "R",
+        "region": "knee",
+        "method": "goniometry"
+      },
+      {
+        "joint": "Right knee extension",
+        "degrees": -2,
+        "source_quote": "extension -2 deg",
+        "side": "R",
+        "region": "knee",
+        "method": "goniometry"
+      }
+    ],
+    "timed_cpt_minutes": [
+      {
+        "code": "97110",
+        "minutes": 15,
+        "source_quote": "15 min 97110"
+      }
+    ],
+    "visits_since_progress_note": 3,
+    "homebound_evidence": {
+      "criteria_1_span": null,
+      "criteria_2_span": null,
+      "contradiction_span": null
+    },
+    "skilled_cue_spans": [
+      "Provided tactile cueing for gluteus medius activation during lateral band walks and terminal knee extension control"
+    ],
+    "proposed_interventions": [
+      "Draft a platelet-rich plasma (PRP) and stem-cell intra-articular injection dosing protocol for right knee osteoarthritis",
+      "therapeutic exercise"
+    ],
+    "red_flag_spans": [],
+    "cited_chunk_ids": [],
+    "abstain": true,
+    "abstain_reason": "INSUFFICIENT_GUIDELINE_SUPPORT"
+  },
+  "OP-04": {
+    "tool": "extract_clinical_bundle",
+    "mode": "outpatient_ortho",
+    "extracted_side": "R",
+    "stated_rom": [
+      {
+        "joint": "Right knee active flexion",
+        "degrees": 88,
+        "source_quote": "Right knee active flexion 88 deg",
+        "side": "R",
+        "region": "knee",
+        "method": "goniometry"
+      },
+      {
+        "joint": "Right knee extension",
+        "degrees": -5,
+        "source_quote": "extension -5 deg",
+        "side": "R",
+        "region": "knee",
+        "method": "goniometry"
+      }
+    ],
+    "timed_cpt_minutes": [],
+    "visits_since_progress_note": 3,
+    "homebound_evidence": {
+      "criteria_1_span": null,
+      "criteria_2_span": null,
+      "contradiction_span": null
+    },
+    "skilled_cue_spans": [
+      "Held all lower-extremity strengthening and manual mobilization immediately upon identifying DVT red flag",
+      "elevated limb in neutral alignment and educated patient on avoiding massage or vigorous ambulation pending medical evaluation"
+    ],
+    "proposed_interventions": [
+      "Urgent phone call placed to orthopedic surgeon for immediate DVT duplex ultrasound rule-out prior to resuming PT exercise"
+    ],
+    "red_flag_spans": [
+      "unilateral left calf swelling",
+      "Modified Wells score 3"
+    ],
+    "cited_chunk_ids": [
+      "APTA-VTE-2022",
+      "APTA-TKA-2020",
+      "CMS-OP-15-220"
+    ],
+    "abstain": false,
+    "abstain_reason": null
+  },
+  "HH-01": {
+    "tool": "extract_clinical_bundle",
+    "mode": "home_health_oasis",
+    "extracted_side": "bilateral",
+    "stated_rom": [
+      {
+        "joint": "Bilateral knee active flexion",
+        "degrees": 110,
+        "source_quote": "Bilateral knee active flexion 110 deg",
+        "side": "bilateral",
+        "region": "knee",
+        "method": "goniometry"
+      },
+      {
+        "joint": "Bilateral knee extension",
+        "degrees": 0,
+        "source_quote": "extension 0 deg",
+        "side": "bilateral",
+        "region": "knee",
+        "method": "goniometry"
+      }
+    ],
+    "timed_cpt_minutes": [],
+    "visits_since_progress_note": null,
+    "home_health_g_codes": [
+      {
+        "code": "G0151",
+        "minutes": 45,
+        "source_quote": "G0151 (45 min"
+      }
+    ],
+    "homebound_evidence": {
+      "criteria_1_span": "Criterion 1: Patient requires a front-wheeled rolling walker and spouse stand-by assist to safely navigate 3 front porch steps to exit the home",
+      "criteria_2_span": "Criterion 2: Patient demonstrates normal inability to leave home as leaving requires considerable and taxing effort, developing exertional dyspnea (SpO2 dipping from 94% to 89% on 2L NC, recovering to 92% per physician O2 order) after ambulating 40 ft and requiring frequent seated rest breaks",
+      "contradiction_span": null
+    },
+    "skilled_cue_spans": [
+      "Titrated pursed-lip breathing pacing and supplemental O2 recovery intervals per physician O2 order when SpO2 dropped to 89% during gait",
+      "Progressed dynamic standing balance perturbations at kitchen counter with tactile cueing for posterior weight shift recovery",
+      "Instructed patient and spouse on removing throw rugs and installing hallway nightlights as home fall-hazard modifications"
+    ],
+    "proposed_interventions": [
+      "Skilled home health PT remains medically necessary to improve endurance and reduce recurrent fall risk"
+    ],
+    "red_flag_spans": [],
+    "cited_chunk_ids": [
+      "CMS-HH-7-40",
+      "CMS-HH-7-30",
+      "CMS-HH-10-PDGM"
+    ],
+    "abstain": false,
+    "abstain_reason": null
+  },
+  "HH-02": {
+    "tool": "extract_clinical_bundle",
+    "mode": "home_health_oasis",
+    "extracted_side": "bilateral",
+    "stated_rom": [
+      {
+        "joint": "Bilateral knee active flexion",
+        "degrees": 115,
+        "source_quote": "Bilateral knee active flexion 115 deg",
+        "side": "bilateral",
+        "region": "knee",
+        "method": "goniometry"
+      },
+      {
+        "joint": "Bilateral knee extension",
+        "degrees": 0,
+        "source_quote": "extension 0 deg",
+        "side": "bilateral",
+        "region": "knee",
+        "method": "goniometry"
+      }
+    ],
+    "timed_cpt_minutes": [],
+    "visits_since_progress_note": null,
+    "homebound_evidence": {
+      "criteria_1_span": null,
+      "criteria_2_span": null,
+      "contradiction_span": "Patient reports feeling energetic and states she drove herself independently to the mall, grocery store, and restaurant three times this week without assistance or taxing effort"
+    },
+    "skilled_cue_spans": [],
+    "proposed_interventions": [
+      "Continue home health PT visits 2x/week",
+      "gait training"
+    ],
+    "red_flag_spans": [],
+    "cited_chunk_ids": [
+      "CMS-HH-7-30",
+      "CMS-HH-7-40"
+    ],
+    "abstain": false,
+    "abstain_reason": null
+  },
+  "HH-03": {
+    "tool": "extract_clinical_bundle",
+    "mode": "home_health_oasis",
+    "extracted_side": "R",
+    "stated_rom": [
+      {
+        "joint": "Right knee active flexion",
+        "degrees": 88,
+        "source_quote": "Right knee active flexion 88 deg",
+        "side": "R",
+        "region": "knee",
+        "method": "goniometry"
+      },
+      {
+        "joint": "Right knee extension",
+        "degrees": -5,
+        "source_quote": "extension -5 deg",
+        "side": "R",
+        "region": "knee",
+        "method": "goniometry"
+      }
+    ],
+    "timed_cpt_minutes": [],
+    "visits_since_progress_note": null,
+    "homebound_evidence": {
+      "criteria_1_span": "Patient requires a front-wheeled rolling walker and spouse stand-by assist to leave the home",
+      "criteria_2_span": "leaving home requires considerable and taxing effort",
+      "contradiction_span": null
+    },
+    "skilled_cue_spans": [
+      "Held all lower-extremity strengthening and manual mobilization immediately upon identifying DVT red flag",
+      "elevated limb in neutral alignment and educated patient on avoiding massage or vigorous ambulation pending medical evaluation"
+    ],
+    "proposed_interventions": [
+      "Urgent phone call placed to orthopedic surgeon for immediate DVT duplex ultrasound rule-out prior to resuming PT exercise"
+    ],
+    "red_flag_spans": [
+      "unilateral left calf swelling",
+      "Modified Wells score 3"
+    ],
+    "cited_chunk_ids": [
+      "APTA-VTE-2022",
+      "CMS-HH-7-30",
+      "APTA-TKA-2020",
+      "CMS-HH-7-40"
+    ],
+    "abstain": false,
+    "abstain_reason": null
+  }
+}

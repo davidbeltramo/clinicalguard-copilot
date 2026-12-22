@@ -1,0 +1,39 @@
+name = "clinicalguard-copilot-api"
+main = "index.js"
+compatibility_date = "2026-12-19"
+
+# Note on quota enforcement:
+# - DEMO_RATE_LIMITER (native Cloudflare Rate Limiting binding below) enforces the authoritative
+#   6 req / 60s per-IP burst cap on BOTH *.workers.dev and custom domain routes, BEFORE body parsing
+#   or PHI scanning.
+# - The hourly (20/hr per-IP) and daily (200/day global) soft caps in index.js rely on caches.default,
+#   which requires a custom domain zone/route and is a documented no-op on *.workers.dev.
+#   For production atomic multi-window quotas, attach a custom domain route and migrate soft caps to a
+#   Cloudflare Durable Object counter.
+workers_dev = true
+
+[ai]
+binding = "AI"
+
+[[ratelimits]]
+name = "DEMO_RATE_LIMITER"
+namespace_id = "20262"
+
+  [ratelimits.simple]
+  limit = 6
+  period = 60
+
+[vars]
+ALLOWED_ORIGINS = "https://davidbeltramo.github.io,https://clinicalguard.pages.dev,https://clinicalguard-copilot.pages.dev,http://127.0.0.1:8788,http://localhost:8788"
+
+# Strict zero-payload privacy hygiene:
+# [observability] logs and traces MUST remain disabled (enabled = false) so error strings,
+# headers, or clinical payloads are never retained in Cloudflare observability storage.
+[observability]
+enabled = false
+
+[observability.logs]
+enabled = false
+
+[observability.traces]
+enabled = false

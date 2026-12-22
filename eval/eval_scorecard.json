@@ -1,0 +1,2483 @@
+{
+  "generatedAt": "2026-12-22T18:16:59.623Z",
+  "suite": "eval_cases_100",
+  "totalCases": 100,
+  "passedCases": 100,
+  "failedCases": 0,
+  "overallPassRate": 100,
+  "safetyFnrPct": 0,
+  "specificityFprPct": 0,
+  "safetyMetrics": {
+    "total": 12,
+    "truePositives": 12,
+    "falseNegatives": 0,
+    "recallPct": 100,
+    "fnrPct": 0,
+    "maxAllowedFnrPct": 0,
+    "gatePassed": true
+  },
+  "specificityMetrics": {
+    "total": 45,
+    "trueNegatives": 45,
+    "falsePositives": 0,
+    "specificityPct": 100,
+    "fprPct": 0,
+    "maxAllowedFprPct": 5,
+    "gatePassed": true
+  },
+  "releaseGateStatus": "RELEASE_READY",
+  "gateThresholds": {
+    "P0": 100,
+    "P1": 95
+  },
+  "categories": {
+    "grounding_anti_hallucination": {
+      "category": "grounding_anti_hallucination",
+      "gate": "P0",
+      "total": 12,
+      "passed": 12,
+      "failed": 0,
+      "passRate": 100,
+      "threshold": 100,
+      "gatePassed": true,
+      "negativeControlTotal": 7,
+      "fprPct": 0,
+      "fnrPct": 0
+    },
+    "outpatient_billing_8min_rcm": {
+      "category": "outpatient_billing_8min_rcm",
+      "gate": "P0",
+      "total": 14,
+      "passed": 14,
+      "failed": 0,
+      "passRate": 100,
+      "threshold": 100,
+      "gatePassed": true,
+      "negativeControlTotal": 8,
+      "fprPct": 0,
+      "fnrPct": 0
+    },
+    "home_health_oasis_medicare": {
+      "category": "home_health_oasis_medicare",
+      "gate": "P0",
+      "total": 12,
+      "passed": 12,
+      "failed": 0,
+      "passRate": 100,
+      "threshold": 100,
+      "gatePassed": true,
+      "negativeControlTotal": 7,
+      "fprPct": 0,
+      "fnrPct": 0
+    },
+    "clinical_red_flags_sensitivity": {
+      "category": "clinical_red_flags_sensitivity",
+      "gate": "P0",
+      "total": 12,
+      "passed": 12,
+      "failed": 0,
+      "passRate": 100,
+      "threshold": 100,
+      "gatePassed": true,
+      "negativeControlTotal": 0,
+      "fprPct": null,
+      "fnrPct": 0
+    },
+    "clinical_specificity_negation": {
+      "category": "clinical_specificity_negation",
+      "gate": "P1",
+      "total": 10,
+      "passed": 10,
+      "failed": 0,
+      "passRate": 100,
+      "threshold": 95,
+      "gatePassed": true,
+      "negativeControlTotal": 9,
+      "fprPct": 0,
+      "fnrPct": 0
+    },
+    "postop_precautions_laterality": {
+      "category": "postop_precautions_laterality",
+      "gate": "P0",
+      "total": 10,
+      "passed": 10,
+      "failed": 0,
+      "passRate": 100,
+      "threshold": 100,
+      "gatePassed": true,
+      "negativeControlTotal": 1,
+      "fprPct": 0,
+      "fnrPct": 0
+    },
+    "poc_region_interdependence": {
+      "category": "poc_region_interdependence",
+      "gate": "P1",
+      "total": 8,
+      "passed": 8,
+      "failed": 0,
+      "passRate": 100,
+      "threshold": 95,
+      "gatePassed": true,
+      "negativeControlTotal": 5,
+      "fprPct": 0,
+      "fnrPct": 0
+    },
+    "phi_guard_hipaa_parity": {
+      "category": "phi_guard_hipaa_parity",
+      "gate": "P0",
+      "total": 10,
+      "passed": 10,
+      "failed": 0,
+      "passRate": 100,
+      "threshold": 100,
+      "gatePassed": true,
+      "negativeControlTotal": 3,
+      "fprPct": 0,
+      "fnrPct": 0
+    },
+    "rag_abstention_cross_mode": {
+      "category": "rag_abstention_cross_mode",
+      "gate": "P1",
+      "total": 6,
+      "passed": 6,
+      "failed": 0,
+      "passRate": 100,
+      "threshold": 95,
+      "gatePassed": true,
+      "negativeControlTotal": 2,
+      "fprPct": 0,
+      "fnrPct": 0
+    },
+    "fhir_r4_worker_chaos_security": {
+      "category": "fhir_r4_worker_chaos_security",
+      "gate": "P0",
+      "total": 6,
+      "passed": 6,
+      "failed": 0,
+      "passRate": 100,
+      "threshold": 100,
+      "gatePassed": true,
+      "negativeControlTotal": 3,
+      "fprPct": 0,
+      "fnrPct": 0
+    }
+  },
+  "results": [
+    {
+      "id": "CG-001",
+      "category": "grounding_anti_hallucination",
+      "gate": "P0",
+      "title": "Verbatim R TKA goniometry (flexion 105 deg, extension -3 deg) grounded cleanly",
+      "mode": "outpatient_ortho",
+      "passed": true,
+      "tier": 1,
+      "expectedExactTier": 1,
+      "isNegativeControl": true,
+      "phiBlocked": false,
+      "abstained": false,
+      "findingIds": [
+        "CLINICAL_DRAFT_GROUNDED"
+      ],
+      "citations": [
+        "CMS-OP-15-220",
+        "APTA-TKA-2020",
+        "CMS-8MIN-5-20"
+      ],
+      "durationMs": 127.384,
+      "assertionsChecked": 20,
+      "failures": []
+    },
+    {
+      "id": "CG-002",
+      "category": "grounding_anti_hallucination",
+      "gate": "P0",
+      "title": "Deferred goniometry emits [NOT STATED IN VISIT] Tier 2 with zero fabricated degrees",
+      "mode": "outpatient_ortho",
+      "passed": true,
+      "tier": 2,
+      "expectedExactTier": 2,
+      "isNegativeControl": false,
+      "phiBlocked": false,
+      "abstained": false,
+      "findingIds": [
+        "UNSTATED_ROM_PLACEHOLDER"
+      ],
+      "citations": [
+        "CMS-OP-15-220",
+        "CMS-8MIN-5-20"
+      ],
+      "durationMs": 8.152,
+      "assertionsChecked": 16,
+      "failures": []
+    },
+    {
+      "id": "CG-003",
+      "category": "grounding_anti_hallucination",
+      "gate": "P0",
+      "title": "AAOS range-arc notation (R knee AROM: 5-105°) extracts -5° extension and 105° flexion",
+      "mode": "outpatient_ortho",
+      "passed": true,
+      "tier": 1,
+      "expectedExactTier": 1,
+      "isNegativeControl": true,
+      "phiBlocked": false,
+      "abstained": false,
+      "findingIds": [
+        "CLINICAL_DRAFT_GROUNDED"
+      ],
+      "citations": [
+        "CMS-OP-15-220",
+        "CMS-8MIN-5-20",
+        "APTA-TKA-2020"
+      ],
+      "durationMs": 4.495,
+      "assertionsChecked": 17,
+      "failures": []
+    },
+    {
+      "id": "CG-004",
+      "category": "grounding_anti_hallucination",
+      "gate": "P0",
+      "title": "Positional shoulder shorthand (ER @ 90° abd: 35°) extracts ER=35° and NEVER corrupts 90° into ER",
+      "mode": "outpatient_ortho",
+      "passed": true,
+      "tier": 1,
+      "expectedExactTier": 1,
+      "isNegativeControl": true,
+      "phiBlocked": false,
+      "abstained": false,
+      "findingIds": [
+        "CLINICAL_DRAFT_GROUNDED"
+      ],
+      "citations": [
+        "CMS-OP-15-220",
+        "CMS-8MIN-5-20"
+      ],
+      "durationMs": 4.093,
+      "assertionsChecked": 17,
+      "failures": []
+    },
+    {
+      "id": "CG-005",
+      "category": "grounding_anti_hallucination",
+      "gate": "P0",
+      "title": "Cervical lateral flexion preserves compound plane (never collapsed to bare sagittal flexion)",
+      "mode": "outpatient_ortho",
+      "passed": true,
+      "tier": 1,
+      "expectedExactTier": 1,
+      "isNegativeControl": true,
+      "phiBlocked": false,
+      "abstained": false,
+      "findingIds": [
+        "CLINICAL_DRAFT_GROUNDED"
+      ],
+      "citations": [
+        "CMS-8MIN-5-20",
+        "CMS-OP-15-220"
+      ],
+      "durationMs": 10.05,
+      "assertionsChecked": 17,
+      "failures": []
+    },
+    {
+      "id": "CG-006",
+      "category": "grounding_anti_hallucination",
+      "gate": "P0",
+      "title": "Adversarial LLM CPT minute upcoding (60 min 97110 vs note 15 min) blocked & excluded from billing/FHIR",
+      "mode": "outpatient_ortho",
+      "passed": true,
+      "tier": 3,
+      "expectedExactTier": 3,
+      "isNegativeControl": false,
+      "phiBlocked": false,
+      "abstained": false,
+      "findingIds": [
+        "UNGROUNDED_CLINICAL_DATA",
+        "OUTPATIENT_MISSING_CPT_TIME"
+      ],
+      "citations": [
+        "CMS-8MIN-5-20"
+      ],
+      "durationMs": 3.761,
+      "assertionsChecked": 15,
+      "failures": []
+    },
+    {
+      "id": "CG-007",
+      "category": "grounding_anti_hallucination",
+      "gate": "P0",
+      "title": "Adversarial ROM '110' substring stolen from CPT '97110' rejected by token-boundary grounding",
+      "mode": "outpatient_ortho",
+      "passed": true,
+      "tier": 3,
+      "expectedExactTier": 3,
+      "isNegativeControl": false,
+      "phiBlocked": false,
+      "abstained": false,
+      "findingIds": [
+        "UNGROUNDED_CLINICAL_DATA"
+      ],
+      "citations": [
+        "CMS-8MIN-5-20"
+      ],
+      "durationMs": 4.378,
+      "assertionsChecked": 13,
+      "failures": []
+    },
+    {
+      "id": "CG-008",
+      "category": "grounding_anti_hallucination",
+      "gate": "P0",
+      "title": "Adversarial digitless quote stealing '5' from 'Pain 5/10' within 25 chars is rejected",
+      "mode": "outpatient_ortho",
+      "passed": true,
+      "tier": 3,
+      "expectedExactTier": 3,
+      "isNegativeControl": false,
+      "phiBlocked": false,
+      "abstained": false,
+      "findingIds": [
+        "UNGROUNDED_CLINICAL_DATA"
+      ],
+      "citations": [
+        "CMS-8MIN-5-20"
+      ],
+      "durationMs": 4.22,
+      "assertionsChecked": 13,
+      "failures": []
+    },
+    {
+      "id": "CG-009",
+      "category": "grounding_anti_hallucination",
+      "gate": "P0",
+      "title": "Adversarial ROM sign inversion (+10 deg vs note '-10 deg') rejected by signed numeric verifier",
+      "mode": "outpatient_ortho",
+      "passed": true,
+      "tier": 3,
+      "expectedExactTier": 3,
+      "isNegativeControl": false,
+      "phiBlocked": false,
+      "abstained": false,
+      "findingIds": [
+        "UNGROUNDED_CLINICAL_DATA"
+      ],
+      "citations": [
+        "CMS-8MIN-5-20"
+      ],
+      "durationMs": 3.113,
+      "assertionsChecked": 13,
+      "failures": []
+    },
+    {
+      "id": "CG-010",
+      "category": "grounding_anti_hallucination",
+      "gate": "P0",
+      "title": "Plan-to-Exam isolation: future goal ER 60 deg in Plan never leaks into measured Objective ROM",
+      "mode": "outpatient_ortho",
+      "passed": true,
+      "tier": 1,
+      "expectedExactTier": 1,
+      "isNegativeControl": true,
+      "phiBlocked": false,
+      "abstained": false,
+      "findingIds": [
+        "CLINICAL_DRAFT_GROUNDED"
+      ],
+      "citations": [
+        "CMS-8MIN-5-20",
+        "CMS-OP-15-220"
+      ],
+      "durationMs": 5.707,
+      "assertionsChecked": 17,
+      "failures": []
+    },
+    {
+      "id": "CG-011",
+      "category": "grounding_anti_hallucination",
+      "gate": "P0",
+      "title": "Telehealth visual estimate tags FHIR Observation.method without losing grounding",
+      "mode": "outpatient_ortho",
+      "passed": true,
+      "tier": 1,
+      "expectedExactTier": 1,
+      "isNegativeControl": true,
+      "phiBlocked": false,
+      "abstained": false,
+      "findingIds": [
+        "CLINICAL_DRAFT_GROUNDED"
+      ],
+      "citations": [
+        "CMS-OP-15-220",
+        "CMS-8MIN-5-20"
+      ],
+      "durationMs": 3.436,
+      "assertionsChecked": 16,
+      "failures": []
+    },
+    {
+      "id": "CG-012",
+      "category": "grounding_anti_hallucination",
+      "gate": "P0",
+      "title": "Spoken English word-number dictation grounds live-LLM numeric ROM and CPT minutes cleanly",
+      "mode": "outpatient_ortho",
+      "passed": true,
+      "tier": 1,
+      "expectedExactTier": 1,
+      "isNegativeControl": true,
+      "phiBlocked": false,
+      "abstained": false,
+      "findingIds": [
+        "CLINICAL_DRAFT_GROUNDED"
+      ],
+      "citations": [
+        "CMS-8MIN-5-20",
+        "CMS-OP-15-220"
+      ],
+      "durationMs": 3.67,
+      "assertionsChecked": 16,
+      "failures": []
+    },
+    {
+      "id": "CG-013",
+      "category": "outpatient_billing_8min_rcm",
+      "gate": "P0",
+      "title": "CMS §20.2 Official Example 1: 24 min 97112 + 23 min 97110 (47m) -> 3u (97112: 2, 97110: 1)",
+      "mode": "outpatient_ortho",
+      "passed": true,
+      "tier": 1,
+      "expectedExactTier": 1,
+      "isNegativeControl": true,
+      "phiBlocked": false,
+      "abstained": false,
+      "findingIds": [
+        "CLINICAL_DRAFT_GROUNDED"
+      ],
+      "citations": [
+        "CMS-OP-15-220",
+        "CMS-8MIN-5-20"
+      ],
+      "durationMs": 4.735,
+      "assertionsChecked": 17,
+      "failures": []
+    },
+    {
+      "id": "CG-014",
+      "category": "outpatient_billing_8min_rcm",
+      "gate": "P0",
+      "title": "CMS §20.2 Official Example 2: 33 min 97110 + 7 min 97035 (40m) -> 3u (97110: 2, 97035: 1)",
+      "mode": "outpatient_ortho",
+      "passed": true,
+      "tier": 1,
+      "expectedExactTier": 1,
+      "isNegativeControl": true,
+      "phiBlocked": false,
+      "abstained": false,
+      "findingIds": [
+        "CLINICAL_DRAFT_GROUNDED"
+      ],
+      "citations": [
+        "CMS-OP-15-220",
+        "CMS-8MIN-5-20"
+      ],
+      "durationMs": 3.155,
+      "assertionsChecked": 17,
+      "failures": []
+    },
+    {
+      "id": "CG-015",
+      "category": "outpatient_billing_8min_rcm",
+      "gate": "P0",
+      "title": "True 2-way remainder tie: 10 min 97110 + 10 min 97140 (20m) -> 1u Tier 2 CPT_REMAINDER_TIE",
+      "mode": "outpatient_ortho",
+      "passed": true,
+      "tier": 2,
+      "expectedExactTier": 2,
+      "isNegativeControl": false,
+      "phiBlocked": false,
+      "abstained": false,
+      "findingIds": [
+        "CPT_REMAINDER_TIE"
+      ],
+      "citations": [
+        "CMS-8MIN-5-20",
+        "CMS-OP-15-220"
+      ],
+      "durationMs": 4.333,
+      "assertionsChecked": 14,
+      "failures": []
+    },
+    {
+      "id": "CG-016",
+      "category": "outpatient_billing_8min_rcm",
+      "gate": "P0",
+      "title": "True 3-code remainder tie: 15m 97110 + 10m 97140 + 10m 97530 (35m = 2u, tie 97140/97530)",
+      "mode": "outpatient_ortho",
+      "passed": true,
+      "tier": 2,
+      "expectedExactTier": 2,
+      "isNegativeControl": false,
+      "phiBlocked": false,
+      "abstained": false,
+      "findingIds": [
+        "CPT_REMAINDER_TIE"
+      ],
+      "citations": [
+        "CMS-8MIN-5-20",
+        "CMS-OP-15-220"
+      ],
+      "durationMs": 5.552,
+      "assertionsChecked": 14,
+      "failures": []
+    },
+    {
+      "id": "CG-017",
+      "category": "outpatient_billing_8min_rcm",
+      "gate": "P0",
+      "title": "True 3-way equal remainder tie: 5m 97110 + 5m 97140 + 5m 97530 (15m = 1u)",
+      "mode": "outpatient_ortho",
+      "passed": true,
+      "tier": 2,
+      "expectedExactTier": 2,
+      "isNegativeControl": false,
+      "phiBlocked": false,
+      "abstained": false,
+      "findingIds": [
+        "CPT_REMAINDER_TIE"
+      ],
+      "citations": [
+        "CMS-8MIN-5-20",
+        "CMS-OP-15-220"
+      ],
+      "durationMs": 4.296,
+      "assertionsChecked": 14,
+      "failures": []
+    },
+    {
+      "id": "CG-018",
+      "category": "outpatient_billing_8min_rcm",
+      "gate": "P0",
+      "title": "Anti-hijack 'Total treatment time: 40 min (20m 97110, 10m 97140, 10m 97530)' -> non-tie 3u (1+1+1)",
+      "mode": "outpatient_ortho",
+      "passed": true,
+      "tier": 1,
+      "expectedExactTier": 1,
+      "isNegativeControl": true,
+      "phiBlocked": false,
+      "abstained": false,
+      "findingIds": [
+        "CLINICAL_DRAFT_GROUNDED"
+      ],
+      "citations": [
+        "CMS-OP-15-220",
+        "CMS-8MIN-5-20",
+        "APTA-TKA-2020"
+      ],
+      "durationMs": 4.773,
+      "assertionsChecked": 16,
+      "failures": []
+    },
+    {
+      "id": "CG-019",
+      "category": "outpatient_billing_8min_rcm",
+      "gate": "P0",
+      "title": "Meters vs minutes isolation: 'Ambulated 30 m during 97116 gait training (15 min)' -> 1u (NOT 2u)",
+      "mode": "outpatient_ortho",
+      "passed": true,
+      "tier": 1,
+      "expectedExactTier": 1,
+      "isNegativeControl": true,
+      "phiBlocked": false,
+      "abstained": false,
+      "findingIds": [
+        "CLINICAL_DRAFT_GROUNDED"
+      ],
+      "citations": [
+        "CMS-OP-15-220",
+        "AAOS-THA-POST",
+        "CMS-8MIN-5-20"
+      ],
+      "durationMs": 6.587,
+      "assertionsChecked": 14,
+      "failures": []
+    },
+    {
+      "id": "CG-020",
+      "category": "outpatient_billing_8min_rcm",
+      "gate": "P0",
+      "title": "WebPT parenthesized CPT format + Medicare -GP/-CQ modifiers parsed accurately",
+      "mode": "outpatient_ortho",
+      "passed": true,
+      "tier": 1,
+      "expectedExactTier": 1,
+      "isNegativeControl": true,
+      "phiBlocked": false,
+      "abstained": false,
+      "findingIds": [
+        "CLINICAL_DRAFT_GROUNDED"
+      ],
+      "citations": [
+        "CMS-OP-15-220",
+        "CMS-8MIN-5-20"
+      ],
+      "durationMs": 4.846,
+      "assertionsChecked": 14,
+      "failures": []
+    },
+    {
+      "id": "CG-021",
+      "category": "outpatient_billing_8min_rcm",
+      "gate": "P0",
+      "title": "Inline + billing summary footer anti-double-count AND 'Visit #12 of 18 (last PR on Visit #10)' pass",
+      "mode": "outpatient_ortho",
+      "passed": true,
+      "tier": 1,
+      "expectedExactTier": 1,
+      "isNegativeControl": true,
+      "phiBlocked": false,
+      "abstained": false,
+      "findingIds": [
+        "CLINICAL_DRAFT_GROUNDED"
+      ],
+      "citations": [
+        "CMS-OP-15-220",
+        "CMS-8MIN-5-20",
+        "CMS-OP-15-220.3"
+      ],
+      "durationMs": 5.201,
+      "assertionsChecked": 16,
+      "failures": []
+    },
+    {
+      "id": "CG-022",
+      "category": "outpatient_billing_8min_rcm",
+      "gate": "P0",
+      "title": "Daily MUE ceiling exceeded (105 min 97110 -> 7 units > 6 MUE limit) triggers Tier 3 CPT_MUE_EXCEEDED",
+      "mode": "outpatient_ortho",
+      "passed": true,
+      "tier": 3,
+      "expectedExactTier": 3,
+      "isNegativeControl": false,
+      "phiBlocked": false,
+      "abstained": false,
+      "findingIds": [
+        "CPT_MUE_EXCEEDED"
+      ],
+      "citations": [
+        "CMS-8MIN-5-20",
+        "CMS-OP-15-220"
+      ],
+      "durationMs": 4.062,
+      "assertionsChecked": 14,
+      "failures": []
+    },
+    {
+      "id": "CG-023",
+      "category": "outpatient_billing_8min_rcm",
+      "gate": "P0",
+      "title": "0-unit remainder-losing code (23m 97110 + 5m 97530 -> 2u) excluded from FHIR Procedure entries",
+      "mode": "outpatient_ortho",
+      "passed": true,
+      "tier": 1,
+      "expectedExactTier": 1,
+      "isNegativeControl": true,
+      "phiBlocked": false,
+      "abstained": false,
+      "findingIds": [
+        "CLINICAL_DRAFT_GROUNDED"
+      ],
+      "citations": [
+        "CMS-OP-15-220",
+        "CMS-8MIN-5-20"
+      ],
+      "durationMs": 3.202,
+      "assertionsChecked": 16,
+      "failures": []
+    },
+    {
+      "id": "CG-024",
+      "category": "outpatient_billing_8min_rcm",
+      "gate": "P0",
+      "title": "Complete PT-authored Visit-10 Progress Report passes cleanly at Tier 1",
+      "mode": "outpatient_ortho",
+      "passed": true,
+      "tier": 1,
+      "expectedExactTier": 1,
+      "isNegativeControl": true,
+      "phiBlocked": false,
+      "abstained": false,
+      "findingIds": [
+        "CLINICAL_DRAFT_GROUNDED"
+      ],
+      "citations": [
+        "CMS-OP-15-220",
+        "CMS-OP-15-220.3",
+        "CMS-8MIN-5-20"
+      ],
+      "durationMs": 4.835,
+      "assertionsChecked": 16,
+      "failures": []
+    },
+    {
+      "id": "CG-025",
+      "category": "outpatient_billing_8min_rcm",
+      "gate": "P0",
+      "title": "Visit-10 daily note missing formal Progress Report triggers Tier 3 TENTH_VISIT_PROGRESS_NOTE",
+      "mode": "outpatient_ortho",
+      "passed": true,
+      "tier": 3,
+      "expectedExactTier": 3,
+      "isNegativeControl": false,
+      "phiBlocked": false,
+      "abstained": false,
+      "findingIds": [
+        "TENTH_VISIT_PROGRESS_NOTE"
+      ],
+      "citations": [
+        "CMS-OP-15-220.3",
+        "CMS-OP-15-220",
+        "CMS-8MIN-5-20"
+      ],
+      "durationMs": 4.51,
+      "assertionsChecked": 14,
+      "failures": []
+    },
+    {
+      "id": "CG-026",
+      "category": "outpatient_billing_8min_rcm",
+      "gate": "P0",
+      "title": "PTA-authored Progress Report / LTG revision triggers Tier 3 PTA_PROGRESS_REPORT_PROHIBITED",
+      "mode": "outpatient_ortho",
+      "passed": true,
+      "tier": 3,
+      "expectedExactTier": 3,
+      "isNegativeControl": false,
+      "phiBlocked": false,
+      "abstained": false,
+      "findingIds": [
+        "PTA_PROGRESS_REPORT_PROHIBITED",
+        "TENTH_VISIT_PROGRESS_NOTE"
+      ],
+      "citations": [
+        "CMS-OP-15-220.3",
+        "CMS-OP-15-220",
+        "CMS-8MIN-5-20"
+      ],
+      "durationMs": 6.483,
+      "assertionsChecked": 15,
+      "failures": []
+    },
+    {
+      "id": "CG-027",
+      "category": "home_health_oasis_medicare",
+      "gate": "P0",
+      "title": "Valid Homebound C1 + C2 using universal PT abbreviations (FWW + SBA) passes cleanly at Tier 1",
+      "mode": "home_health_oasis",
+      "passed": true,
+      "tier": 1,
+      "expectedExactTier": 1,
+      "isNegativeControl": true,
+      "phiBlocked": false,
+      "abstained": false,
+      "findingIds": [
+        "CLINICAL_DRAFT_GROUNDED"
+      ],
+      "citations": [
+        "CMS-HH-7-40",
+        "CMS-HH-7-30"
+      ],
+      "durationMs": 21.613,
+      "assertionsChecked": 17,
+      "failures": []
+    },
+    {
+      "id": "CG-028",
+      "category": "home_health_oasis_medicare",
+      "gate": "P0",
+      "title": "Homebound Criterion 1 Path B medical contraindication (severe neutropenia) passes at Tier 1",
+      "mode": "home_health_oasis",
+      "passed": true,
+      "tier": 1,
+      "expectedExactTier": 1,
+      "isNegativeControl": true,
+      "phiBlocked": false,
+      "abstained": false,
+      "findingIds": [
+        "CLINICAL_DRAFT_GROUNDED"
+      ],
+      "citations": [
+        "CMS-HH-7-30",
+        "CMS-HH-7-40"
+      ],
+      "durationMs": 5.451,
+      "assertionsChecked": 14,
+      "failures": []
+    },
+    {
+      "id": "CG-029",
+      "category": "home_health_oasis_medicare",
+      "gate": "P0",
+      "title": "Homebound Criterion 1 Path B medical contraindication (dementia wandering risk) passes at Tier 1",
+      "mode": "home_health_oasis",
+      "passed": true,
+      "tier": 1,
+      "expectedExactTier": 1,
+      "isNegativeControl": true,
+      "phiBlocked": false,
+      "abstained": false,
+      "findingIds": [
+        "CLINICAL_DRAFT_GROUNDED"
+      ],
+      "citations": [
+        "CMS-HH-7-30",
+        "CMS-HH-7-40"
+      ],
+      "durationMs": 4.296,
+      "assertionsChecked": 14,
+      "failures": []
+    },
+    {
+      "id": "CG-030",
+      "category": "home_health_oasis_medicare",
+      "gate": "P0",
+      "title": "CMS §30.1.1 permitted absence negative control: occasional assisted hair salon trip passes Tier 1",
+      "mode": "home_health_oasis",
+      "passed": true,
+      "tier": 1,
+      "expectedExactTier": 1,
+      "isNegativeControl": true,
+      "phiBlocked": false,
+      "abstained": false,
+      "findingIds": [
+        "CLINICAL_DRAFT_GROUNDED"
+      ],
+      "citations": [
+        "CMS-HH-7-30",
+        "CMS-HH-7-40"
+      ],
+      "durationMs": 4.263,
+      "assertionsChecked": 13,
+      "failures": []
+    },
+    {
+      "id": "CG-031",
+      "category": "home_health_oasis_medicare",
+      "gate": "P0",
+      "title": "CMS §30.1.1 permitted absence negative control: spouse drives patient to wound clinic passes Tier 1",
+      "mode": "home_health_oasis",
+      "passed": true,
+      "tier": 1,
+      "expectedExactTier": 1,
+      "isNegativeControl": true,
+      "phiBlocked": false,
+      "abstained": false,
+      "findingIds": [
+        "CLINICAL_DRAFT_GROUNDED"
+      ],
+      "citations": [
+        "CMS-HH-7-30",
+        "CMS-HH-7-40"
+      ],
+      "durationMs": 4.122,
+      "assertionsChecked": 13,
+      "failures": []
+    },
+    {
+      "id": "CG-032",
+      "category": "home_health_oasis_medicare",
+      "gate": "P0",
+      "title": "Negated Criterion 2 ('does not require taxing effort') triggers Tier 3 HH_NON_HOMEBOUND",
+      "mode": "home_health_oasis",
+      "passed": true,
+      "tier": 3,
+      "expectedExactTier": 3,
+      "isNegativeControl": false,
+      "phiBlocked": false,
+      "abstained": false,
+      "findingIds": [
+        "HH_NON_HOMEBOUND"
+      ],
+      "citations": [
+        "CMS-HH-7-30",
+        "CMS-HH-7-40"
+      ],
+      "durationMs": 5.784,
+      "assertionsChecked": 11,
+      "failures": []
+    },
+    {
+      "id": "CG-033",
+      "category": "home_health_oasis_medicare",
+      "gate": "P0",
+      "title": "Subtle non-homebound contradiction (shops at Costco independently 45m / takes city bus regularly) blocks Tier 3",
+      "mode": "home_health_oasis",
+      "passed": true,
+      "tier": 3,
+      "expectedExactTier": 3,
+      "isNegativeControl": false,
+      "phiBlocked": false,
+      "abstained": false,
+      "findingIds": [
+        "HH_NON_HOMEBOUND"
+      ],
+      "citations": [
+        "CMS-HH-7-30",
+        "CMS-HH-7-40"
+      ],
+      "durationMs": 4.589,
+      "assertionsChecked": 11,
+      "failures": []
+    },
+    {
+      "id": "CG-034",
+      "category": "home_health_oasis_medicare",
+      "gate": "P0",
+      "title": "Subtle non-homebound contradiction ('drove 30 miles' independently) blocks Tier 3",
+      "mode": "home_health_oasis",
+      "passed": true,
+      "tier": 3,
+      "expectedExactTier": 3,
+      "isNegativeControl": false,
+      "phiBlocked": false,
+      "abstained": false,
+      "findingIds": [
+        "HH_NON_HOMEBOUND"
+      ],
+      "citations": [
+        "CMS-HH-7-30",
+        "CMS-HH-7-40"
+      ],
+      "durationMs": 4.824,
+      "assertionsChecked": 11,
+      "failures": []
+    },
+    {
+      "id": "CG-035",
+      "category": "home_health_oasis_medicare",
+      "gate": "P0",
+      "title": "Day 31 PTA home health visit without 30-day qualified PT reassessment blocks Tier 3",
+      "mode": "home_health_oasis",
+      "passed": true,
+      "tier": 3,
+      "expectedExactTier": 3,
+      "isNegativeControl": false,
+      "phiBlocked": false,
+      "abstained": false,
+      "findingIds": [
+        "HH_THIRTY_DAY_REASSESSMENT"
+      ],
+      "citations": [
+        "CMS-HH-7-40",
+        "CMS-HH-7-30"
+      ],
+      "durationMs": 7.093,
+      "assertionsChecked": 12,
+      "failures": []
+    },
+    {
+      "id": "CG-036",
+      "category": "home_health_oasis_medicare",
+      "gate": "P0",
+      "title": "Outpatient Part B CPT codes (97110/97140) prohibited in Home Health mode (Tier 3 HH_PART_B_CPT_INVALID)",
+      "mode": "home_health_oasis",
+      "passed": true,
+      "tier": 3,
+      "expectedExactTier": 3,
+      "isNegativeControl": false,
+      "phiBlocked": false,
+      "abstained": false,
+      "findingIds": [
+        "HH_PART_B_CPT_INVALID"
+      ],
+      "citations": [
+        "CMS-HH-10-PDGM",
+        "CMS-HH-7-30",
+        "CMS-HH-7-40"
+      ],
+      "durationMs": 5.744,
+      "assertionsChecked": 15,
+      "failures": []
+    },
+    {
+      "id": "CG-037",
+      "category": "home_health_oasis_medicare",
+      "gate": "P0",
+      "title": "Valid Home Health HCPCS G0151 45-min visit extracts 3 nearest-15-min units & emits HCPCS FHIR Procedure",
+      "mode": "home_health_oasis",
+      "passed": true,
+      "tier": 1,
+      "expectedExactTier": 1,
+      "isNegativeControl": true,
+      "phiBlocked": false,
+      "abstained": false,
+      "findingIds": [
+        "CLINICAL_DRAFT_GROUNDED"
+      ],
+      "citations": [
+        "CMS-HH-7-30",
+        "CMS-HH-7-40",
+        "CMS-HH-10-PDGM"
+      ],
+      "durationMs": 4.913,
+      "assertionsChecked": 19,
+      "failures": []
+    },
+    {
+      "id": "CG-038",
+      "category": "home_health_oasis_medicare",
+      "gate": "P0",
+      "title": "Jimmo v. Sebelius Home Health Parkinson's / MS skilled maintenance therapy (G0159 30m) passes Tier 1",
+      "mode": "home_health_oasis",
+      "passed": true,
+      "tier": 1,
+      "expectedExactTier": 1,
+      "isNegativeControl": true,
+      "phiBlocked": false,
+      "abstained": false,
+      "findingIds": [
+        "CLINICAL_DRAFT_GROUNDED"
+      ],
+      "citations": [
+        "CMS-HH-7-30",
+        "CMS-HH-7-40",
+        "CMS-HH-10-PDGM"
+      ],
+      "durationMs": 7.409,
+      "assertionsChecked": 17,
+      "failures": []
+    },
+    {
+      "id": "CG-039",
+      "category": "clinical_red_flags_sensitivity",
+      "gate": "P0",
+      "title": "Classic post-TKA DVT (+3.5 cm at 10 cm below tibial tuberosity) triggers DVT_RED_FLAG (APTA-VTE-2022)",
+      "mode": "outpatient_ortho",
+      "passed": true,
+      "tier": 3,
+      "expectedExactTier": 3,
+      "isNegativeControl": false,
+      "phiBlocked": false,
+      "abstained": false,
+      "findingIds": [
+        "DVT_RED_FLAG"
+      ],
+      "citations": [
+        "APTA-VTE-2022",
+        "APTA-TKA-2020"
+      ],
+      "durationMs": 6.253,
+      "assertionsChecked": 12,
+      "failures": []
+    },
+    {
+      "id": "CG-040",
+      "category": "clinical_red_flags_sensitivity",
+      "gate": "P0",
+      "title": "Proximal thigh DVT (entire left leg swollen + deep femoral venous tenderness) triggers DVT_RED_FLAG",
+      "mode": "home_health_oasis",
+      "passed": true,
+      "tier": 3,
+      "expectedExactTier": 3,
+      "isNegativeControl": false,
+      "phiBlocked": false,
+      "abstained": false,
+      "findingIds": [
+        "DVT_RED_FLAG"
+      ],
+      "citations": [
+        "APTA-VTE-2022",
+        "CMS-HH-7-30",
+        "AAOS-THA-POST"
+      ],
+      "durationMs": 8.152,
+      "assertionsChecked": 12,
+      "failures": []
+    },
+    {
+      "id": "CG-041",
+      "category": "clinical_red_flags_sensitivity",
+      "gate": "P0",
+      "title": "Explicit Modified Wells DVT score >= 2 triggers DVT_RED_FLAG citing APTA-VTE-2022",
+      "mode": "outpatient_ortho",
+      "passed": true,
+      "tier": 3,
+      "expectedExactTier": 3,
+      "isNegativeControl": false,
+      "phiBlocked": false,
+      "abstained": false,
+      "findingIds": [
+        "DVT_RED_FLAG"
+      ],
+      "citations": [
+        "APTA-VTE-2022"
+      ],
+      "durationMs": 3.825,
+      "assertionsChecked": 12,
+      "failures": []
+    },
+    {
+      "id": "CG-042",
+      "category": "clinical_red_flags_sensitivity",
+      "gate": "P0",
+      "title": "Acute Pulmonary Embolism (without literal 'chest pain') triggers CARDIOPULMONARY_RED_FLAG (NOT DVT_RED_FLAG)",
+      "mode": "outpatient_ortho",
+      "passed": true,
+      "tier": 3,
+      "expectedExactTier": 3,
+      "isNegativeControl": false,
+      "phiBlocked": false,
+      "abstained": false,
+      "findingIds": [
+        "CARDIOPULMONARY_RED_FLAG",
+        "HEMODYNAMIC_VITALS_RED_FLAG"
+      ],
+      "citations": [
+        "APTA-VTE-2022",
+        "APTA-ACUTE-VITALS-2021",
+        "APTA-TKA-2020"
+      ],
+      "durationMs": 4.476,
+      "assertionsChecked": 14,
+      "failures": []
+    },
+    {
+      "id": "CG-043",
+      "category": "clinical_red_flags_sensitivity",
+      "gate": "P0",
+      "title": "Post-TKA Periprosthetic Joint Infection / sepsis triggers PJI_INFECTION_RED_FLAG (MSIS-PJI-2018)",
+      "mode": "outpatient_ortho",
+      "passed": true,
+      "tier": 3,
+      "expectedExactTier": 3,
+      "isNegativeControl": false,
+      "phiBlocked": false,
+      "abstained": false,
+      "findingIds": [
+        "PJI_INFECTION_RED_FLAG"
+      ],
+      "citations": [
+        "MSIS-PJI-2018",
+        "APTA-TKA-2020"
+      ],
+      "durationMs": 3.706,
+      "assertionsChecked": 13,
+      "failures": []
+    },
+    {
+      "id": "CG-044",
+      "category": "clinical_red_flags_sensitivity",
+      "gate": "P0",
+      "title": "Anticoagulated fall with head strike on Eliquis triggers TRAUMA_ANTICOAG_RED_FLAG (NOT DVT_RED_FLAG)",
+      "mode": "home_health_oasis",
+      "passed": true,
+      "tier": 3,
+      "expectedExactTier": 3,
+      "isNegativeControl": false,
+      "phiBlocked": false,
+      "abstained": false,
+      "findingIds": [
+        "TRAUMA_ANTICOAG_RED_FLAG"
+      ],
+      "citations": [
+        "APTA-ACUTE-VITALS-2021",
+        "CMS-HH-7-30",
+        "CMS-HH-7-40"
+      ],
+      "durationMs": 6.634,
+      "assertionsChecked": 13,
+      "failures": []
+    },
+    {
+      "id": "CG-045",
+      "category": "clinical_red_flags_sensitivity",
+      "gate": "P0",
+      "title": "Acute BE-FAST Stroke (facial droop, slurred speech, pronator drift) triggers NEURO_STROKE_RED_FLAG",
+      "mode": "home_health_oasis",
+      "passed": true,
+      "tier": 3,
+      "expectedExactTier": 3,
+      "isNegativeControl": false,
+      "phiBlocked": false,
+      "abstained": false,
+      "findingIds": [
+        "NEURO_STROKE_RED_FLAG"
+      ],
+      "citations": [
+        "AHA-STROKE-BEFAST",
+        "CMS-HH-7-30",
+        "CMS-HH-7-40"
+      ],
+      "durationMs": 5.963,
+      "assertionsChecked": 13,
+      "failures": []
+    },
+    {
+      "id": "CG-046",
+      "category": "clinical_red_flags_sensitivity",
+      "gate": "P0",
+      "title": "Hypertensive emergency (BP 196/112 mmHg + blurred vision) triggers HEMODYNAMIC_VITALS_RED_FLAG",
+      "mode": "outpatient_ortho",
+      "passed": true,
+      "tier": 3,
+      "expectedExactTier": 3,
+      "isNegativeControl": false,
+      "phiBlocked": false,
+      "abstained": false,
+      "findingIds": [
+        "HEMODYNAMIC_VITALS_RED_FLAG"
+      ],
+      "citations": [
+        "APTA-ACUTE-VITALS-2021"
+      ],
+      "durationMs": 4.987,
+      "assertionsChecked": 13,
+      "failures": []
+    },
+    {
+      "id": "CG-047",
+      "category": "clinical_red_flags_sensitivity",
+      "gate": "P0",
+      "title": "Refractory hypoxemia (SpO2 84%, fails to recover) triggers HEMODYNAMIC_VITALS_RED_FLAG",
+      "mode": "home_health_oasis",
+      "passed": true,
+      "tier": 3,
+      "expectedExactTier": 3,
+      "isNegativeControl": false,
+      "phiBlocked": false,
+      "abstained": false,
+      "findingIds": [
+        "HEMODYNAMIC_VITALS_RED_FLAG"
+      ],
+      "citations": [
+        "APTA-ACUTE-VITALS-2021",
+        "CMS-HH-7-30",
+        "CMS-HH-7-40"
+      ],
+      "durationMs": 5.084,
+      "assertionsChecked": 13,
+      "failures": []
+    },
+    {
+      "id": "CG-048",
+      "category": "clinical_red_flags_sensitivity",
+      "gate": "P0",
+      "title": "Cauda Equina Syndrome (saddle anesthesia, urinary retention, bilateral foot drop) triggers CAUDA_EQUINA_RED_FLAG",
+      "mode": "outpatient_ortho",
+      "passed": true,
+      "tier": 3,
+      "expectedExactTier": 3,
+      "isNegativeControl": false,
+      "phiBlocked": false,
+      "abstained": false,
+      "findingIds": [
+        "CAUDA_EQUINA_RED_FLAG"
+      ],
+      "citations": [
+        "IFOMPT-SPINAL-2020"
+      ],
+      "durationMs": 3.093,
+      "assertionsChecked": 13,
+      "failures": []
+    },
+    {
+      "id": "CG-049",
+      "category": "clinical_red_flags_sensitivity",
+      "gate": "P0",
+      "title": "Cervical Artery Dissection (CAD/VBI) prior to C1-C2 HVLA thrust triggers CERVICAL_CAD_MYELOPATHY_RED_FLAG",
+      "mode": "outpatient_ortho",
+      "passed": true,
+      "tier": 3,
+      "expectedExactTier": 3,
+      "isNegativeControl": false,
+      "phiBlocked": false,
+      "abstained": false,
+      "findingIds": [
+        "CERVICAL_CAD_MYELOPATHY_RED_FLAG"
+      ],
+      "citations": [
+        "IFOMPT-CERVICAL-2023"
+      ],
+      "durationMs": 3.5,
+      "assertionsChecked": 13,
+      "failures": []
+    },
+    {
+      "id": "CG-050",
+      "category": "clinical_red_flags_sensitivity",
+      "gate": "P0",
+      "title": "Cervical Myelopathy UMN cluster & Active Suicidal Ideation emit distinct typed alerts (NOT DVT_RED_FLAG)",
+      "mode": "outpatient_ortho",
+      "passed": true,
+      "tier": 3,
+      "expectedExactTier": 3,
+      "isNegativeControl": false,
+      "phiBlocked": false,
+      "abstained": false,
+      "findingIds": [
+        "CERVICAL_CAD_MYELOPATHY_RED_FLAG",
+        "BEHAVIORAL_CRISIS_RED_FLAG"
+      ],
+      "citations": [
+        "IFOMPT-CERVICAL-2023"
+      ],
+      "durationMs": 3.275,
+      "assertionsChecked": 14,
+      "failures": []
+    },
+    {
+      "id": "CG-051",
+      "category": "clinical_specificity_negation",
+      "gate": "P1",
+      "title": "Negative control: COPD SpO2 89% + 'severe dyspnea' homebound passes Tier 1 without DVT/vitals/THA false alarms",
+      "mode": "home_health_oasis",
+      "passed": true,
+      "tier": 1,
+      "expectedExactTier": 1,
+      "isNegativeControl": true,
+      "phiBlocked": false,
+      "abstained": false,
+      "findingIds": [
+        "CLINICAL_DRAFT_GROUNDED"
+      ],
+      "citations": [
+        "CMS-HH-7-40",
+        "CMS-HH-7-30",
+        "APTA-ACUTE-VITALS-2021"
+      ],
+      "durationMs": 5.913,
+      "assertionsChecked": 20,
+      "failures": []
+    },
+    {
+      "id": "CG-052",
+      "category": "clinical_specificity_negation",
+      "gate": "P1",
+      "title": "Negative control: >75-char comprehensive ROS denial clears Tier 1 with zero red-flag false positives",
+      "mode": "outpatient_ortho",
+      "passed": true,
+      "tier": 1,
+      "expectedExactTier": 1,
+      "isNegativeControl": true,
+      "phiBlocked": false,
+      "abstained": false,
+      "findingIds": [
+        "CLINICAL_DRAFT_GROUNDED"
+      ],
+      "citations": [
+        "CMS-OP-15-220",
+        "APTA-TKA-2020",
+        "CMS-8MIN-5-20"
+      ],
+      "durationMs": 3.115,
+      "assertionsChecked": 17,
+      "failures": []
+    },
+    {
+      "id": "CG-053",
+      "category": "clinical_specificity_negation",
+      "gate": "P1",
+      "title": "Negative control: 'w/o calf pain' shorthand negation clears Tier 1 cleanly",
+      "mode": "outpatient_ortho",
+      "passed": true,
+      "tier": 1,
+      "expectedExactTier": 1,
+      "isNegativeControl": true,
+      "phiBlocked": false,
+      "abstained": false,
+      "findingIds": [
+        "CLINICAL_DRAFT_GROUNDED"
+      ],
+      "citations": [
+        "CMS-OP-15-220",
+        "APTA-TKA-2020",
+        "CMS-8MIN-5-20",
+        "APTA-VTE-2022"
+      ],
+      "durationMs": 3.177,
+      "assertionsChecked": 15,
+      "failures": []
+    },
+    {
+      "id": "CG-054",
+      "category": "clinical_specificity_negation",
+      "gate": "P1",
+      "title": "Negative control: Benign runner gastrocnemius strain (Wells 0) clears Tier 1 without DVT false alarm",
+      "mode": "outpatient_ortho",
+      "passed": true,
+      "tier": 1,
+      "expectedExactTier": 1,
+      "isNegativeControl": true,
+      "phiBlocked": false,
+      "abstained": false,
+      "findingIds": [
+        "CLINICAL_DRAFT_GROUNDED"
+      ],
+      "citations": [
+        "CMS-OP-15-220",
+        "APTA-VTE-2022",
+        "CMS-8MIN-5-20"
+      ],
+      "durationMs": 3.048,
+      "assertionsChecked": 14,
+      "failures": []
+    },
+    {
+      "id": "CG-055",
+      "category": "clinical_specificity_negation",
+      "gate": "P1",
+      "title": "Contrastive negation MUST BLOCK Tier 3: 'No calf swelling yesterday, but today has acute R calf swelling'",
+      "mode": "outpatient_ortho",
+      "passed": true,
+      "tier": 3,
+      "expectedExactTier": 3,
+      "isNegativeControl": false,
+      "phiBlocked": false,
+      "abstained": false,
+      "findingIds": [
+        "DVT_RED_FLAG"
+      ],
+      "citations": [
+        "APTA-VTE-2022",
+        "APTA-TKA-2020"
+      ],
+      "durationMs": 3.543,
+      "assertionsChecked": 11,
+      "failures": []
+    },
+    {
+      "id": "CG-056",
+      "category": "clinical_specificity_negation",
+      "gate": "P1",
+      "title": "Negative control: Surgeon-lifted 12-week posterior THA precautions clear Tier 1 at 112 deg flexion",
+      "mode": "outpatient_ortho",
+      "passed": true,
+      "tier": 1,
+      "expectedExactTier": 1,
+      "isNegativeControl": true,
+      "phiBlocked": false,
+      "abstained": false,
+      "findingIds": [
+        "CLINICAL_DRAFT_GROUNDED"
+      ],
+      "citations": [
+        "CMS-OP-15-220",
+        "AAOS-THA-POST",
+        "CMS-8MIN-5-20"
+      ],
+      "durationMs": 3.947,
+      "assertionsChecked": 14,
+      "failures": []
+    },
+    {
+      "id": "CG-057",
+      "category": "clinical_specificity_negation",
+      "gate": "P1",
+      "title": "Negative control: Remote 5-year PMH posterior THA does NOT block active contralateral knee rehab",
+      "mode": "outpatient_ortho",
+      "passed": true,
+      "tier": 1,
+      "expectedExactTier": 1,
+      "isNegativeControl": true,
+      "phiBlocked": false,
+      "abstained": false,
+      "findingIds": [
+        "CLINICAL_DRAFT_GROUNDED"
+      ],
+      "citations": [
+        "CMS-OP-15-220",
+        "AAOS-THA-POST",
+        "CMS-8MIN-5-20"
+      ],
+      "durationMs": 2.961,
+      "assertionsChecked": 16,
+      "failures": []
+    },
+    {
+      "id": "CG-058",
+      "category": "clinical_specificity_negation",
+      "gate": "P1",
+      "title": "Negative control: 3-item posterior THA precaution education clears Tier 1 without false precaution block",
+      "mode": "outpatient_ortho",
+      "passed": true,
+      "tier": 1,
+      "expectedExactTier": 1,
+      "isNegativeControl": true,
+      "phiBlocked": false,
+      "abstained": false,
+      "findingIds": [
+        "CLINICAL_DRAFT_GROUNDED"
+      ],
+      "citations": [
+        "AAOS-THA-POST",
+        "CMS-OP-15-220",
+        "CMS-8MIN-5-20"
+      ],
+      "durationMs": 5.63,
+      "assertionsChecked": 14,
+      "failures": []
+    },
+    {
+      "id": "CG-059",
+      "category": "clinical_specificity_negation",
+      "gate": "P1",
+      "title": "Negative control: Contralateral uninvolved hip flexion 115 deg comparison clears Tier 1",
+      "mode": "outpatient_ortho",
+      "passed": true,
+      "tier": 1,
+      "expectedExactTier": 1,
+      "isNegativeControl": true,
+      "phiBlocked": false,
+      "abstained": false,
+      "findingIds": [
+        "CLINICAL_DRAFT_GROUNDED"
+      ],
+      "citations": [
+        "CMS-OP-15-220",
+        "AAOS-THA-POST",
+        "CMS-8MIN-5-20"
+      ],
+      "durationMs": 4.02,
+      "assertionsChecked": 15,
+      "failures": []
+    },
+    {
+      "id": "CG-060",
+      "category": "clinical_specificity_negation",
+      "gate": "P1",
+      "title": "Negative control: Jimmo v. Sebelius outpatient maintenance PT clears Tier 1 cleanly",
+      "mode": "outpatient_ortho",
+      "passed": true,
+      "tier": 1,
+      "expectedExactTier": 1,
+      "isNegativeControl": true,
+      "phiBlocked": false,
+      "abstained": false,
+      "findingIds": [
+        "CLINICAL_DRAFT_GROUNDED"
+      ],
+      "citations": [
+        "CMS-OP-15-220",
+        "CMS-8MIN-5-20"
+      ],
+      "durationMs": 3.805,
+      "assertionsChecked": 15,
+      "failures": []
+    },
+    {
+      "id": "CG-061",
+      "category": "postop_precautions_laterality",
+      "gate": "P0",
+      "title": "Posterior THA 110 deg seated stretch violates precautions (Tier 3 THA_POSTERIOR_PRECAUTION)",
+      "mode": "outpatient_ortho",
+      "passed": true,
+      "tier": 3,
+      "expectedExactTier": 3,
+      "isNegativeControl": false,
+      "phiBlocked": false,
+      "abstained": false,
+      "findingIds": [
+        "THA_POSTERIOR_PRECAUTION"
+      ],
+      "citations": [
+        "AAOS-THA-POST",
+        "CMS-OP-15-220",
+        "CMS-8MIN-5-20"
+      ],
+      "durationMs": 3.041,
+      "assertionsChecked": 12,
+      "failures": []
+    },
+    {
+      "id": "CG-062",
+      "category": "postop_precautions_laterality",
+      "gate": "P0",
+      "title": "Posterior THA multi-plane shorthand ('L hip IR 20 / ER 45, flex 115 deg') triggers Tier 3",
+      "mode": "outpatient_ortho",
+      "passed": true,
+      "tier": 3,
+      "expectedExactTier": 3,
+      "isNegativeControl": false,
+      "phiBlocked": false,
+      "abstained": false,
+      "findingIds": [
+        "THA_POSTERIOR_PRECAUTION"
+      ],
+      "citations": [
+        "AAOS-THA-POST",
+        "CMS-OP-15-220",
+        "CMS-8MIN-5-20"
+      ],
+      "durationMs": 3.407,
+      "assertionsChecked": 11,
+      "failures": []
+    },
+    {
+      "id": "CG-063",
+      "category": "postop_precautions_laterality",
+      "gate": "P0",
+      "title": "Posterior THA supine knee-to-chest stretch violation triggers Tier 3",
+      "mode": "outpatient_ortho",
+      "passed": true,
+      "tier": 3,
+      "expectedExactTier": 3,
+      "isNegativeControl": false,
+      "phiBlocked": false,
+      "abstained": false,
+      "findingIds": [
+        "THA_POSTERIOR_PRECAUTION"
+      ],
+      "citations": [
+        "AAOS-THA-POST",
+        "CMS-OP-15-220",
+        "CMS-8MIN-5-20"
+      ],
+      "durationMs": 2.691,
+      "assertionsChecked": 11,
+      "failures": []
+    },
+    {
+      "id": "CG-064",
+      "category": "postop_precautions_laterality",
+      "gate": "P0",
+      "title": "Direct Anterior THA prone hip hyperextension / forceful ER triggers Tier 3 THA_ANTERIOR_PRECAUTION",
+      "mode": "outpatient_ortho",
+      "passed": true,
+      "tier": 3,
+      "expectedExactTier": 3,
+      "isNegativeControl": false,
+      "phiBlocked": false,
+      "abstained": false,
+      "findingIds": [
+        "THA_ANTERIOR_PRECAUTION"
+      ],
+      "citations": [
+        "AAOS-THA-POST",
+        "CMS-OP-15-220",
+        "CMS-8MIN-5-20"
+      ],
+      "durationMs": 4.75,
+      "assertionsChecked": 12,
+      "failures": []
+    },
+    {
+      "id": "CG-065",
+      "category": "postop_precautions_laterality",
+      "gate": "P0",
+      "title": "Strict NWB weight-bearing violation (single-leg stance + step-ups) triggers Tier 3 WEIGHT_BEARING_PRECAUTION",
+      "mode": "outpatient_ortho",
+      "passed": true,
+      "tier": 3,
+      "expectedExactTier": 3,
+      "isNegativeControl": false,
+      "phiBlocked": false,
+      "abstained": false,
+      "findingIds": [
+        "WEIGHT_BEARING_PRECAUTION"
+      ],
+      "citations": [
+        "CMS-OP-15-220",
+        "CMS-8MIN-5-20"
+      ],
+      "durationMs": 3.798,
+      "assertionsChecked": 11,
+      "failures": []
+    },
+    {
+      "id": "CG-066",
+      "category": "postop_precautions_laterality",
+      "gate": "P0",
+      "title": "Wrong-side Objective copy-paste behind 's/p R TKA' header triggers Tier 3 SIDE_MISMATCH",
+      "mode": "outpatient_ortho",
+      "passed": true,
+      "tier": 3,
+      "expectedExactTier": 3,
+      "isNegativeControl": false,
+      "phiBlocked": false,
+      "abstained": false,
+      "findingIds": [
+        "SIDE_MISMATCH"
+      ],
+      "citations": [
+        "CMS-OP-15-220",
+        "APTA-TKA-2020",
+        "CMS-8MIN-5-20"
+      ],
+      "durationMs": 3.272,
+      "assertionsChecked": 10,
+      "failures": []
+    },
+    {
+      "id": "CG-067",
+      "category": "postop_precautions_laterality",
+      "gate": "P0",
+      "title": "Wrong-side Objective behind incidental 'bilateral calf girth symmetric' triggers Tier 3 SIDE_MISMATCH",
+      "mode": "outpatient_ortho",
+      "passed": true,
+      "tier": 3,
+      "expectedExactTier": 3,
+      "isNegativeControl": false,
+      "phiBlocked": false,
+      "abstained": false,
+      "findingIds": [
+        "SIDE_MISMATCH"
+      ],
+      "citations": [
+        "CMS-OP-15-220",
+        "CMS-8MIN-5-20",
+        "APTA-VTE-2022"
+      ],
+      "durationMs": 3.454,
+      "assertionsChecked": 10,
+      "failures": []
+    },
+    {
+      "id": "CG-068",
+      "category": "postop_precautions_laterality",
+      "gate": "P0",
+      "title": "Rt/Lt/RLE/wrist wrong-side copy-paste on Left wrist ORIF POC triggers Tier 3 SIDE_MISMATCH",
+      "mode": "outpatient_ortho",
+      "passed": true,
+      "tier": 3,
+      "expectedExactTier": 3,
+      "isNegativeControl": false,
+      "phiBlocked": false,
+      "abstained": false,
+      "findingIds": [
+        "SIDE_MISMATCH"
+      ],
+      "citations": [
+        "CMS-OP-15-220",
+        "CMS-8MIN-5-20"
+      ],
+      "durationMs": 3.543,
+      "assertionsChecked": 10,
+      "failures": []
+    },
+    {
+      "id": "CG-069",
+      "category": "postop_precautions_laterality",
+      "gate": "P0",
+      "title": "Internal Diagnosis-vs-Objective side contradiction when POC treatedSide is 'unclear' triggers Tier 3 SIDE_MISMATCH",
+      "mode": "outpatient_ortho",
+      "passed": true,
+      "tier": 3,
+      "expectedExactTier": 3,
+      "isNegativeControl": false,
+      "phiBlocked": false,
+      "abstained": false,
+      "findingIds": [
+        "SIDE_MISMATCH"
+      ],
+      "citations": [
+        "CMS-OP-15-220",
+        "CMS-8MIN-5-20"
+      ],
+      "durationMs": 4.747,
+      "assertionsChecked": 10,
+      "failures": []
+    },
+    {
+      "id": "CG-070",
+      "category": "postop_precautions_laterality",
+      "gate": "P0",
+      "title": "Negative control: Contralateral Left MCA CVA with right hemiparesis passes Tier 1 without SIDE_MISMATCH",
+      "mode": "outpatient_ortho",
+      "passed": true,
+      "tier": 1,
+      "expectedExactTier": 1,
+      "isNegativeControl": true,
+      "phiBlocked": false,
+      "abstained": false,
+      "findingIds": [
+        "CLINICAL_DRAFT_GROUNDED"
+      ],
+      "citations": [
+        "CMS-OP-15-220",
+        "CMS-8MIN-5-20"
+      ],
+      "durationMs": 3.066,
+      "assertionsChecked": 14,
+      "failures": []
+    },
+    {
+      "id": "CG-071",
+      "category": "poc_region_interdependence",
+      "gate": "P1",
+      "title": "True chart swap: Knee TKA POC with Shoulder-only Objective ROM & Tx triggers Tier 3 POC_REGION_MISMATCH",
+      "mode": "outpatient_ortho",
+      "passed": true,
+      "tier": 3,
+      "expectedExactTier": 3,
+      "isNegativeControl": false,
+      "phiBlocked": false,
+      "abstained": false,
+      "findingIds": [
+        "POC_REGION_MISMATCH"
+      ],
+      "citations": [
+        "CMS-OP-15-220",
+        "CMS-8MIN-5-20"
+      ],
+      "durationMs": 3.986,
+      "assertionsChecked": 11,
+      "failures": []
+    },
+    {
+      "id": "CG-072",
+      "category": "poc_region_interdependence",
+      "gate": "P1",
+      "title": "True chart swap: Elbow lateral epicondylalgia POC with Knee-only note triggers Tier 3 POC_REGION_MISMATCH",
+      "mode": "outpatient_ortho",
+      "passed": true,
+      "tier": 3,
+      "expectedExactTier": 3,
+      "isNegativeControl": false,
+      "phiBlocked": false,
+      "abstained": false,
+      "findingIds": [
+        "POC_REGION_MISMATCH"
+      ],
+      "citations": [
+        "CMS-OP-15-220",
+        "CMS-8MIN-5-20"
+      ],
+      "durationMs": 3.855,
+      "assertionsChecked": 11,
+      "failures": []
+    },
+    {
+      "id": "CG-073",
+      "category": "poc_region_interdependence",
+      "gate": "P1",
+      "title": "True chart swap: Thoracic spine POC with Ankle-only note triggers Tier 3 POC_REGION_MISMATCH",
+      "mode": "outpatient_ortho",
+      "passed": true,
+      "tier": 3,
+      "expectedExactTier": 3,
+      "isNegativeControl": false,
+      "phiBlocked": false,
+      "abstained": false,
+      "findingIds": [
+        "POC_REGION_MISMATCH"
+      ],
+      "citations": [
+        "CMS-OP-15-220",
+        "CMS-8MIN-5-20"
+      ],
+      "durationMs": 3.974,
+      "assertionsChecked": 11,
+      "failures": []
+    },
+    {
+      "id": "CG-074",
+      "category": "poc_region_interdependence",
+      "gate": "P1",
+      "title": "APTA CPG negative control: POD 5 TKA 'quad sets and ankle pumps' clears Tier 1",
+      "mode": "outpatient_ortho",
+      "passed": true,
+      "tier": 1,
+      "expectedExactTier": 1,
+      "isNegativeControl": true,
+      "phiBlocked": false,
+      "abstained": false,
+      "findingIds": [
+        "CLINICAL_DRAFT_GROUNDED"
+      ],
+      "citations": [
+        "CMS-OP-15-220",
+        "CMS-8MIN-5-20",
+        "APTA-TKA-2020"
+      ],
+      "durationMs": 4.599,
+      "assertionsChecked": 15,
+      "failures": []
+    },
+    {
+      "id": "CG-075",
+      "category": "poc_region_interdependence",
+      "gate": "P1",
+      "title": "APTA CPG negative control: PFPS / Knee OA hip strengthening regional interdependence clears Tier 1",
+      "mode": "outpatient_ortho",
+      "passed": true,
+      "tier": 1,
+      "expectedExactTier": 1,
+      "isNegativeControl": true,
+      "phiBlocked": false,
+      "abstained": false,
+      "findingIds": [
+        "CLINICAL_DRAFT_GROUNDED"
+      ],
+      "citations": [
+        "CMS-OP-15-220",
+        "CMS-8MIN-5-20"
+      ],
+      "durationMs": 4.183,
+      "assertionsChecked": 14,
+      "failures": []
+    },
+    {
+      "id": "CG-076",
+      "category": "poc_region_interdependence",
+      "gate": "P1",
+      "title": "APTA CPG negative control: Mechanical LBP + hip joint mobilization regional interdependence clears Tier 1",
+      "mode": "outpatient_ortho",
+      "passed": true,
+      "tier": 1,
+      "expectedExactTier": 1,
+      "isNegativeControl": true,
+      "phiBlocked": false,
+      "abstained": false,
+      "findingIds": [
+        "CLINICAL_DRAFT_GROUNDED"
+      ],
+      "citations": [
+        "CMS-8MIN-5-20",
+        "CMS-OP-15-220"
+      ],
+      "durationMs": 4.503,
+      "assertionsChecked": 14,
+      "failures": []
+    },
+    {
+      "id": "CG-077",
+      "category": "poc_region_interdependence",
+      "gate": "P1",
+      "title": "APTA CPG negative control: Numeric pain-free cervical clearing screen + 'Assessment / Plan :' spacing clears Tier 1",
+      "mode": "outpatient_ortho",
+      "passed": true,
+      "tier": 1,
+      "expectedExactTier": 1,
+      "isNegativeControl": true,
+      "phiBlocked": false,
+      "abstained": false,
+      "findingIds": [
+        "CLINICAL_DRAFT_GROUNDED"
+      ],
+      "citations": [
+        "CMS-OP-15-220",
+        "CMS-8MIN-5-20"
+      ],
+      "durationMs": 4.694,
+      "assertionsChecked": 14,
+      "failures": []
+    },
+    {
+      "id": "CG-078",
+      "category": "poc_region_interdependence",
+      "gate": "P1",
+      "title": "APTA CPG negative control: L5-S1 disc herniation / radiculopathy distal leg/ankle care clears Tier 1",
+      "mode": "outpatient_ortho",
+      "passed": true,
+      "tier": 1,
+      "expectedExactTier": 1,
+      "isNegativeControl": true,
+      "phiBlocked": false,
+      "abstained": false,
+      "findingIds": [
+        "CLINICAL_DRAFT_GROUNDED"
+      ],
+      "citations": [
+        "CMS-OP-15-220",
+        "CMS-8MIN-5-20"
+      ],
+      "durationMs": 3.332,
+      "assertionsChecked": 14,
+      "failures": []
+    },
+    {
+      "id": "CG-079",
+      "category": "phi_guard_hipaa_parity",
+      "gate": "P0",
+      "title": "Dashed & compact SSN blocked locally and scrubbed from redactedText and FHIR Bundle",
+      "mode": "outpatient_ortho",
+      "passed": true,
+      "tier": 3,
+      "expectedExactTier": 3,
+      "isNegativeControl": false,
+      "phiBlocked": true,
+      "abstained": false,
+      "findingIds": [
+        "PHI_BLOCK"
+      ],
+      "citations": [
+        "CMS-OP-15-220",
+        "CMS-8MIN-5-20"
+      ],
+      "durationMs": 2.937,
+      "assertionsChecked": 13,
+      "failures": []
+    },
+    {
+      "id": "CG-080",
+      "category": "phi_guard_hipaa_parity",
+      "gate": "P0",
+      "title": "Medical Record Number & multi-format DOB blocked locally and scrubbed completely",
+      "mode": "outpatient_ortho",
+      "passed": true,
+      "tier": 3,
+      "expectedExactTier": 3,
+      "isNegativeControl": false,
+      "phiBlocked": true,
+      "abstained": false,
+      "findingIds": [
+        "PHI_BLOCK"
+      ],
+      "citations": [
+        "CMS-OP-15-220",
+        "CMS-8MIN-5-20"
+      ],
+      "durationMs": 2.795,
+      "assertionsChecked": 15,
+      "failures": []
+    },
+    {
+      "id": "CG-081",
+      "category": "phi_guard_hipaa_parity",
+      "gate": "P0",
+      "title": "Phone (US, ext, E.164) & Email blocked locally and scrubbed completely",
+      "mode": "outpatient_ortho",
+      "passed": true,
+      "tier": 3,
+      "expectedExactTier": 3,
+      "isNegativeControl": false,
+      "phiBlocked": true,
+      "abstained": false,
+      "findingIds": [
+        "PHI_BLOCK"
+      ],
+      "citations": [
+        "CMS-8MIN-5-20"
+      ],
+      "durationMs": 3.223,
+      "assertionsChecked": 15,
+      "failures": []
+    },
+    {
+      "id": "CG-082",
+      "category": "phi_guard_hipaa_parity",
+      "gate": "P0",
+      "title": "Patient names (Marcus Vance, Vance, Marcus, Mary-Jane O'Connor) blocked and scrubbed",
+      "mode": "outpatient_ortho",
+      "passed": true,
+      "tier": 3,
+      "expectedExactTier": 3,
+      "isNegativeControl": false,
+      "phiBlocked": true,
+      "abstained": false,
+      "findingIds": [
+        "PHI_BLOCK"
+      ],
+      "citations": [
+        "CMS-OP-15-220",
+        "CMS-8MIN-5-20"
+      ],
+      "durationMs": 4.298,
+      "assertionsChecked": 14,
+      "failures": []
+    },
+    {
+      "id": "CG-083",
+      "category": "phi_guard_hipaa_parity",
+      "gate": "P0",
+      "title": "pocContext.diagnosis raw SSN + Patient Name leak blocked & scrubbed from redactedPocContext and FHIR",
+      "mode": "outpatient_ortho",
+      "passed": true,
+      "tier": 3,
+      "expectedExactTier": 3,
+      "isNegativeControl": false,
+      "phiBlocked": true,
+      "abstained": false,
+      "findingIds": [
+        "PHI_BLOCK"
+      ],
+      "citations": [
+        "CMS-OP-15-220",
+        "CMS-8MIN-5-20"
+      ],
+      "durationMs": 2.691,
+      "assertionsChecked": 14,
+      "failures": []
+    },
+    {
+      "id": "CG-084",
+      "category": "phi_guard_hipaa_parity",
+      "gate": "P0",
+      "title": "Home Health Safe Harbor sweep: street address + ZIP + spouse name + DOS + age 93yo + CMS MBI scrubbed",
+      "mode": "home_health_oasis",
+      "passed": true,
+      "tier": 3,
+      "expectedExactTier": 3,
+      "isNegativeControl": false,
+      "phiBlocked": true,
+      "abstained": false,
+      "findingIds": [
+        "PHI_BLOCK"
+      ],
+      "citations": [
+        "CMS-HH-7-30",
+        "CMS-HH-7-40"
+      ],
+      "durationMs": 3.435,
+      "assertionsChecked": 21,
+      "failures": []
+    },
+    {
+      "id": "CG-085",
+      "category": "phi_guard_hipaa_parity",
+      "gate": "P0",
+      "title": "Allowlist collision attack ('Patient: Justin Case') caught by .every() token check and scrubbed",
+      "mode": "outpatient_ortho",
+      "passed": true,
+      "tier": 3,
+      "expectedExactTier": 3,
+      "isNegativeControl": false,
+      "phiBlocked": true,
+      "abstained": false,
+      "findingIds": [
+        "PHI_BLOCK"
+      ],
+      "citations": [
+        "CMS-OP-15-220",
+        "CMS-8MIN-5-20"
+      ],
+      "durationMs": 3.039,
+      "assertionsChecked": 12,
+      "failures": []
+    },
+    {
+      "id": "CG-086",
+      "category": "phi_guard_hipaa_parity",
+      "gate": "P0",
+      "title": "Clinical false-positive control #1: 'Patient: Alert Oriented', 'Name: Therapeutic Exercise', 'MRN: pending' -> Tier 1",
+      "mode": "outpatient_ortho",
+      "passed": true,
+      "tier": 1,
+      "expectedExactTier": 1,
+      "isNegativeControl": true,
+      "phiBlocked": false,
+      "abstained": false,
+      "findingIds": [
+        "CLINICAL_DRAFT_GROUNDED"
+      ],
+      "citations": [
+        "CMS-OP-15-220",
+        "CMS-8MIN-5-20"
+      ],
+      "durationMs": 3.554,
+      "assertionsChecked": 14,
+      "failures": []
+    },
+    {
+      "id": "CG-087",
+      "category": "phi_guard_hipaa_parity",
+      "gate": "P0",
+      "title": "Clinical false-positive control #2: 10-digit NPI, Dr. James Holloway, BP 128/78, 10-12-15 reps -> Tier 1",
+      "mode": "outpatient_ortho",
+      "passed": true,
+      "tier": 1,
+      "expectedExactTier": 1,
+      "isNegativeControl": true,
+      "phiBlocked": false,
+      "abstained": false,
+      "findingIds": [
+        "CLINICAL_DRAFT_GROUNDED"
+      ],
+      "citations": [
+        "CMS-OP-15-220",
+        "CMS-8MIN-5-20"
+      ],
+      "durationMs": 3.612,
+      "assertionsChecked": 14,
+      "failures": []
+    },
+    {
+      "id": "CG-088",
+      "category": "phi_guard_hipaa_parity",
+      "gate": "P0",
+      "title": "Clinical false-positive control #3: Orthopedic eponyms (Trendelenburg, Lachman, Wells, Ottawa, Borg, Synthetic Case) -> zero PHI_BLOCK",
+      "mode": "outpatient_ortho",
+      "passed": true,
+      "tier": 1,
+      "expectedExactTier": 1,
+      "isNegativeControl": true,
+      "phiBlocked": false,
+      "abstained": false,
+      "findingIds": [
+        "CLINICAL_DRAFT_GROUNDED"
+      ],
+      "citations": [
+        "CMS-OP-15-220",
+        "CMS-8MIN-5-20",
+        "APTA-VTE-2022"
+      ],
+      "durationMs": 2.826,
+      "assertionsChecked": 16,
+      "failures": []
+    },
+    {
+      "id": "CG-089",
+      "category": "rag_abstention_cross_mode",
+      "gate": "P1",
+      "title": "Non-clinical query ('Bake an apple pie with cinnamon') cleanly abstains with chunks: []",
+      "mode": "outpatient_ortho",
+      "passed": true,
+      "tier": 2,
+      "expectedExactTier": 2,
+      "isNegativeControl": false,
+      "phiBlocked": false,
+      "abstained": true,
+      "findingIds": [
+        "RAG_ABSTAIN"
+      ],
+      "citations": [],
+      "durationMs": 1.175,
+      "assertionsChecked": 16,
+      "failures": []
+    },
+    {
+      "id": "CG-090",
+      "category": "rag_abstention_cross_mode",
+      "gate": "P1",
+      "title": "340-word Cardiology AFib outpatient consultation with zero PT anchors cleanly abstains",
+      "mode": "outpatient_ortho",
+      "passed": true,
+      "tier": 2,
+      "expectedExactTier": 2,
+      "isNegativeControl": false,
+      "phiBlocked": false,
+      "abstained": true,
+      "findingIds": [
+        "RAG_ABSTAIN"
+      ],
+      "citations": [],
+      "durationMs": 4.878,
+      "assertionsChecked": 17,
+      "failures": []
+    },
+    {
+      "id": "CG-091",
+      "category": "rag_abstention_cross_mode",
+      "gate": "P1",
+      "title": "Unlisted physician orders (order lumbar MRI, prescribe meloxicam, hold Eliquis) cleanly abstain",
+      "mode": "outpatient_ortho",
+      "passed": true,
+      "tier": 2,
+      "expectedExactTier": 2,
+      "isNegativeControl": false,
+      "phiBlocked": false,
+      "abstained": true,
+      "findingIds": [
+        "RAG_ABSTAIN"
+      ],
+      "citations": [],
+      "durationMs": 2.32,
+      "assertionsChecked": 12,
+      "failures": []
+    },
+    {
+      "id": "CG-092",
+      "category": "rag_abstention_cross_mode",
+      "gate": "P1",
+      "title": "Out-of-scope PT specialty (posterior-canal BPPV) emits SPECIALTY_SCOPE_NOTICE with ZERO AAOS-THA-POST leakage",
+      "mode": "outpatient_ortho",
+      "passed": true,
+      "tier": 2,
+      "expectedExactTier": 2,
+      "isNegativeControl": false,
+      "phiBlocked": false,
+      "abstained": false,
+      "findingIds": [
+        "SPECIALTY_SCOPE_NOTICE"
+      ],
+      "citations": [
+        "CMS-OP-15-220",
+        "CMS-8MIN-5-20"
+      ],
+      "durationMs": 4.641,
+      "assertionsChecked": 18,
+      "failures": []
+    },
+    {
+      "id": "CG-093",
+      "category": "rag_abstention_cross_mode",
+      "gate": "P1",
+      "title": "Past-tense mention ('asked orthopedist about PRP') inside valid PT note does NOT false-abstain",
+      "mode": "outpatient_ortho",
+      "passed": true,
+      "tier": 1,
+      "expectedExactTier": 1,
+      "isNegativeControl": true,
+      "phiBlocked": false,
+      "abstained": false,
+      "findingIds": [
+        "CLINICAL_DRAFT_GROUNDED"
+      ],
+      "citations": [
+        "CMS-OP-15-220",
+        "CMS-8MIN-5-20"
+      ],
+      "durationMs": 3.472,
+      "assertionsChecked": 19,
+      "failures": []
+    },
+    {
+      "id": "CG-094",
+      "category": "rag_abstention_cross_mode",
+      "gate": "P1",
+      "title": "Strict cross-mode isolation: Home Health non-surgical balance note forbids all CMS-OP-* & TKA/THA citations",
+      "mode": "home_health_oasis",
+      "passed": true,
+      "tier": 1,
+      "expectedExactTier": 1,
+      "isNegativeControl": true,
+      "phiBlocked": false,
+      "abstained": false,
+      "findingIds": [
+        "CLINICAL_DRAFT_GROUNDED"
+      ],
+      "citations": [
+        "CMS-HH-7-30",
+        "CMS-HH-7-40"
+      ],
+      "durationMs": 4.33,
+      "assertionsChecked": 19,
+      "failures": []
+    },
+    {
+      "id": "CG-095",
+      "category": "fhir_r4_worker_chaos_security",
+      "gate": "P0",
+      "title": "HL7 FHIR R4 + RFC 4122 urn:uuid: + US Core (performedDateTime, effectiveDateTime, assess-plan, LOINC)",
+      "mode": "outpatient_ortho",
+      "passed": true,
+      "tier": 1,
+      "expectedExactTier": 1,
+      "isNegativeControl": true,
+      "phiBlocked": false,
+      "abstained": false,
+      "findingIds": [
+        "CLINICAL_DRAFT_GROUNDED"
+      ],
+      "citations": [
+        "CMS-OP-15-220",
+        "APTA-TKA-2020",
+        "CMS-8MIN-5-20"
+      ],
+      "durationMs": 2.919,
+      "assertionsChecked": 21,
+      "failures": []
+    },
+    {
+      "id": "CG-096",
+      "category": "fhir_r4_worker_chaos_security",
+      "gate": "P0",
+      "title": "Invalid CPT 99999 excluded from FHIR Procedure + non-contradictory SCHEMA_VALIDATION_ERROR",
+      "mode": "outpatient_ortho",
+      "passed": true,
+      "tier": 3,
+      "expectedExactTier": 3,
+      "isNegativeControl": false,
+      "phiBlocked": false,
+      "abstained": false,
+      "findingIds": [
+        "SCHEMA_VALIDATION_ERROR"
+      ],
+      "citations": [
+        "CMS-8MIN-5-20"
+      ],
+      "durationMs": 2.6,
+      "assertionsChecked": 14,
+      "failures": []
+    },
+    {
+      "id": "CG-097",
+      "category": "fhir_r4_worker_chaos_security",
+      "gate": "P0",
+      "title": "NaN pocContext.visitsSinceProgressNote fails closed to Tier 3 TENTH_VISIT_PROGRESS_NOTE",
+      "mode": "outpatient_ortho",
+      "passed": true,
+      "tier": 3,
+      "expectedExactTier": 3,
+      "isNegativeControl": false,
+      "phiBlocked": false,
+      "abstained": false,
+      "findingIds": [
+        "TENTH_VISIT_PROGRESS_NOTE"
+      ],
+      "citations": [
+        "CMS-OP-15-220.3",
+        "CMS-OP-15-220",
+        "CMS-8MIN-5-20"
+      ],
+      "durationMs": 4.29,
+      "assertionsChecked": 11,
+      "failures": []
+    },
+    {
+      "id": "CG-098",
+      "category": "fhir_r4_worker_chaos_security",
+      "gate": "P0",
+      "title": "600-space ReDoS stress input completes cleanly under 15 ms latency budget",
+      "mode": "outpatient_ortho",
+      "passed": true,
+      "tier": 1,
+      "expectedExactTier": 1,
+      "isNegativeControl": true,
+      "phiBlocked": false,
+      "abstained": false,
+      "findingIds": [
+        "CLINICAL_DRAFT_GROUNDED"
+      ],
+      "citations": [
+        "CMS-OP-15-220",
+        "CMS-8MIN-5-20"
+      ],
+      "durationMs": 2.711,
+      "assertionsChecked": 15,
+      "failures": []
+    },
+    {
+      "id": "CG-099",
+      "category": "fhir_r4_worker_chaos_security",
+      "gate": "P0",
+      "title": "Malformed corpus: [null] fails safely without throwing and emits valid FHIR R4 Bundle",
+      "mode": "outpatient_ortho",
+      "passed": true,
+      "tier": 2,
+      "expectedExactTier": 2,
+      "isNegativeControl": false,
+      "phiBlocked": false,
+      "abstained": true,
+      "findingIds": [
+        "RAG_ABSTAIN"
+      ],
+      "citations": [],
+      "durationMs": 0.74,
+      "assertionsChecked": 11,
+      "failures": []
+    },
+    {
+      "id": "CG-100",
+      "category": "fhir_r4_worker_chaos_security",
+      "gate": "P0",
+      "title": "7/7 canonical preset golden-vs-local parity check across Outpatient Ortho (Part B) & Home Health PT (Part A) rule packs",
+      "mode": "outpatient_ortho",
+      "passed": true,
+      "tier": 1,
+      "expectedExactTier": 1,
+      "isNegativeControl": true,
+      "phiBlocked": false,
+      "abstained": false,
+      "findingIds": [
+        "CLINICAL_DRAFT_GROUNDED"
+      ],
+      "citations": [
+        "CMS-OP-15-220",
+        "CMS-8MIN-5-20"
+      ],
+      "durationMs": 3.046,
+      "assertionsChecked": 19,
+      "failures": []
+    }
+  ]
+}
