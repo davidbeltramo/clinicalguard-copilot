@@ -4,7 +4,7 @@
 
 ClinicalGuard runs locally in the browser with zero external dependencies and covers **Outpatient Orthopedic PT (Medicare Part B)** and **Home Health PT (Medicare Part A)**. Instead of trusting a language model to do billing math or catch safety issues on its own, any optional LLM only extracts structured fields, while plain unit-tested JavaScript enforces PHI blocking, verbatim quote verification, Medicare 8-Minute Rule / Home Health G-code math, red-flag triage, post-op precautions, and HL7 FHIR R4 export.
 
-**[Outpatient Ortho Demo](https://davidbeltramo.github.io/clinicalguard-copilot/)** · **[Home Health PT Demo](https://davidbeltramo.github.io/clinicalguard-copilot/?pack=home-health)** · **[DVT + Wrong-Side Case](https://davidbeltramo.github.io/clinicalguard-copilot/?case=OP-04)** · **[Product Spec](PRODUCT_SPEC.md)**
+**[Outpatient Ortho Demo](https://davidbeltramo.github.io/clinicalguard-copilot/)** · **[Home Health PT Demo](https://davidbeltramo.github.io/clinicalguard-copilot/?pack=home-health)** · **[DVT + Wrong-Side Case](https://davidbeltramo.github.io/clinicalguard-copilot/?case=OP-04)** · **[Blank PT Sandbox](https://davidbeltramo.github.io/clinicalguard-copilot/?case=blank)** · **[Product Spec](PRODUCT_SPEC.md)**
 
 ![ClinicalGuard Outpatient Ortho workspace showing OP-02 Posterior THA precaution hard block, 10th-visit Medicare Progress Report gate, live 35-minute CPT remainder tie-breaker, and unstated ROM placeholder](docs/clinicalguard-op02-desktop.png)
 
@@ -25,7 +25,8 @@ Everything runs locally on synthetic data with no login or API key:
 1. **[OP-02 · Posterior THA (default view)](https://davidbeltramo.github.io/clinicalguard-copilot/)** — Blocks a proposed 110° seated hip flexion stretch against active posterior hip precautions, flags an overdue 10th-visit Medicare Progress Report, marks deferred hip ROM as `[NOT STATED IN VISIT]`, and lets you break a 35-minute 8-Minute Rule tie (`97140` vs. `97530`) with live updates to the FHIR R4 bundle.
 2. **[OP-04 · Acute DVT + wrong-side ROM](https://davidbeltramo.github.io/clinicalguard-copilot/?case=OP-04)** — Post-op left TKA with unilateral left calf swelling (Modified Wells 3) and erroneous copy-pasted right knee ROM. Holds the care plan and billing pending urgent DVT rule-out.
 3. **[HH-02 · Home Health Part A conflict](https://davidbeltramo.github.io/clinicalguard-copilot/?pack=home-health)** — Flags a non-homebound contradiction (patient driving independently to errands 3x/week) alongside vague unskilled wording and a 30-day PT reassessment cadence bar.
-4. **Live stress buttons (top of the visit note):** Click **Try PHI check** to see the pre-API PHI lock trigger and redact locally, or **Test hallucination catch** to inject a simulated bad LLM payload (fabricated ROM degrees, upcoded CPT minutes, and a fake CMS citation) and watch the grounding validator strip it out.
+4. **[Blank PT Sandbox](https://davidbeltramo.github.io/clinicalguard-copilot/?case=blank)** — Start from a clean empty note to paste or type your own synthetic PT text (precautions auto-detect from the Plan of Care diagnosis, plus optional one-click free-text stress tests; use [`/?pack=home-health&case=blank`](https://davidbeltramo.github.io/clinicalguard-copilot/?pack=home-health&case=blank) for Home Health).
+5. **Live stress buttons (top of the visit note):** Click **Try PHI check** to see the pre-API PHI lock trigger and redact locally, or **Test hallucination catch** to inject a simulated bad LLM payload (fabricated ROM degrees, upcoded CPT minutes, and a fake CMS citation) and watch the grounding validator strip it out.
 
 ---
 
@@ -95,10 +96,10 @@ flowchart LR
 
 ### Core modules (`core/` and `app/`)
 
-* **Pre-API PHI guard (`core/phi_guard.js` & `eval/worker/index.js`):** Scans both the visit note and Plan of Care fields for 12 identifier types (SSN, MRN, DOB, MBI, phone, email, patient/caregiver name, address, service date, age >89, URL/IP) before any optional network call can leave the browser. Excludes common false positives like provider NPIs, referring doctors, vitals, and orthopedic eponyms (Wells, Lachman, Trendelenburg, Borg). Active PHI triggers a non-overridable UI lock until redacted.
+* **Pre-API PHI guard (`core/phi_guard.js` & `eval/worker/index.js`):** Scans both the visit note and Plan of Care fields for 12 identifier types (SSN, MRN, DOB, MBI, phone, email, patient name, caregiver name, address, service date, age >89, URL/IP) before any optional network call can leave the browser. Excludes common false positives like provider NPIs, referring doctors, vitals, and orthopedic eponyms (Wells, Lachman, Trendelenburg, Borg). Active PHI triggers a non-overridable UI lock until redacted.
 * **Section and context parsing (`core/clinical_parser.js`, `core/clinical_context.js`):** Splits SOAP and Home Health notes into sections, parses range-of-motion formats (AAOS arcs like `5-105°`, shoulder positioning, compound planes), and checks clause-level negation, past medical history, future goals, and contralateral comparisons so a denied symptom or old surgical history doesn't fire a false alert.
 * **Mode-isolated guideline lookup (`core/rag_retriever.js`, `data/rag_corpus.json`):** Searches 15 public clinical and regulatory excerpts (CMS Medicare manuals, APTA, AAOS, MSIS, IFOMPT, AHA, HL7) with Outpatient Part B and Home Health Part A strictly isolated from each other. Fails closed (`chunks: []`) on out-of-scope medical requests like prescribing, injections, or imaging orders.
-* **Verbatim grounding (`core/validators.js`, `core/authority.js`):** Checks extracted ROM numbers and CPT minutes directly against exact wording in the visit note. Catches sign flips (`+10°` vs. `-10°`), numbers accidentally pulled from CPT codes or pain scales, and upcoded minutes. Unstated ROM renders as `[NOT STATED IN VISIT]` rather than guessing or carrying forward prior values.
+* **Verbatim grounding (`core/validators.js`, `core/authority.js`):** Checks extracted ROM numbers, CPT/G-code minutes, proposed interventions, and Homebound criteria directly against exact wording in the visit note. Catches sign flips (`+10°` vs. `-10°`), numbers accidentally pulled from CPT codes or pain scales, fabricated interventions/G-codes, and upcoded minutes. Unstated ROM renders as `[NOT STATED IN VISIT]` rather than guessing or carrying forward prior values.
 * **Clinical safety, anatomy, and billing rules (`core/safety_engine.js`, `core/anatomy_graph.js`, `core/validators.js`):**
   * **11 high-acuity red-flag domains:** DVT (Modified Wells, plus an advisory on obsolete Homans sign), cardiopulmonary (PE/ACS/syncope/decompensated CHF), hemodynamic vitals (preserving 88–92% COPD SpO2 targets), prosthetic joint infection, stroke (BE-FAST), trauma on anticoagulants, cauda equina, cervical myelopathy/CAD, oncologic/vascular flags, and behavioral crisis.
   * **10-region anatomy & precaution checks:** Posterior/anterior THA precautions, weight-bearing limits, post-op protocols, laterality conflicts, and POC body-region mismatches (while recognizing valid referred neuro and regional-interdependence treatment).
@@ -111,7 +112,7 @@ flowchart LR
 
 To make sure rule changes don't silently break safety triage or create alert fatigue, the repo includes a 100-case synthetic test suite ([`eval/eval_scorecard.json`](eval/eval_scorecard.json)) runnable locally via `npm run eval` or inside the app's **Evals 100/100** modal.
 
-*Note: These 100 cases are synthetic regression checks written to test edge cases and guardrails before changes ship—not a clinical validation study on real-world EHR notes.*
+*Note: These 100 cases are synthetic regression checks written to test edge cases and guardrails before changes ship—not a clinical validation study on real-world EHR notes. Within the 100-case suite, `94/100` cases test the local deterministic safety, billing, and FHIR boundary directly, while `6/100` inject simulated LLM `extractionOverride` payloads (`5` hostile/malformed outputs testing hallucination and schema rejection, plus `1` spoken-number dictation check), supplemented by adversarial override tests in `test:freetext` and live Worker extraction tests.*
 
 | Test Category | Gate | Passed | Negative Controls | False Positives | Status |
 | :--- | :---: | :---: | :---: | :---: | :---: |
@@ -127,10 +128,11 @@ To make sure rule changes don't silently break safety triage or create alert fat
 | FHIR R4, error fallback & Worker security | P0 | 6 / 6 | 3 | 0 | PASS |
 | **Total** | **P0 + P1** | **100 / 100** | **45** | **0** | **RELEASE_READY** |
 
-Companion automated checks (`npm test`):
-* **5 mutation checks (`npm run test:mutants`):** Deliberately breaks five rules (false alarm injection, citation wipe, PHI bypass, +1 unit billing error, CPT grounding bypass) to confirm the eval runner actually catches regressions instead of passing vacuously.
-* **20 Worker & PHI parity tests (`npm run test:worker`):** Verifies the optional Cloudflare Worker rejects the exact same PHI patterns as the browser (`HTTP 422`), strips Home Health fields on Outpatient requests, enforces CORS and rate limits, and blocks invalid model paths.
-* **30-case baseline suite (`npm run eval:30`):** Earlier regression set maintained for backward compatibility (`30 / 30`).
+Companion automated checks (`216/216` total across all 5 suites — `186/186` in `npm test` plus `30/30` in `eval:30`):
+* **6/6 mutation checks (`npm run test:mutants`):** Deliberately breaks six rules (`M1`–`M6`: false alarm injection, citation wipe, PHI bypass, +1 unit billing error, CPT grounding bypass, and Home Health G-code grounding bypass) to confirm the eval runner actually catches regressions instead of passing vacuously.
+* **25/25 Worker & PHI parity tests (`npm run test:worker`):** Verifies the optional Cloudflare Worker rejects the exact same PHI patterns as the browser (`HTTP 422`), enforces nested POC and guideline-domain parity, normalizes numeric inputs cleanly, strips Home Health fields on Outpatient requests, enforces CORS and rate limits, and blocks invalid model paths.
+* **55/55 free-text resilience & adversarial regression tests (`npm run test:freetext`):** Tests natural free-text clinical notes across all 11 red-flag domains, negation and conditional-education boundaries, diagnosis-driven precaution detection, hostile extraction overrides, FHIR status containment, and blank-sandbox edge cases.
+* **30/30 baseline suite (`npm run eval:30`):** Earlier regression set maintained for backward compatibility (`30 / 30`).
 
 ---
 
@@ -163,14 +165,17 @@ ClinicalGuard is structured around the four statutory criteria for Non-Device Cl
 Requires Node.js (for tests) and Python or any static file server (to serve locally). Zero `npm install` step needed.
 
 ```bash
-# Run the full test stack (100-case eval + 5 mutation tests + 20 Worker/PHI parity tests)
+# Run the full test stack (186/186: 100 eval + 6 mutants + 25 Worker/PHI + 55 free-text)
+# Strictly read-only on eval/eval_scorecard.json
 npm test
 
 # Individual suites:
-npm run eval          # 100-case synthetic eval suite (writes eval/eval_scorecard.json)
-npm run eval:30       # 30-case baseline regression suite
-npm run test:mutants  # 5-mutant harness check
-npm run test:worker   # 20 Worker & client-server PHI parity tests
+npm run eval          # 100-case synthetic eval suite (read-only)
+npm run eval:write    # 100-case eval suite + explicit refresh of eval/eval_scorecard.json
+npm run test:mutants  # 6/6 mutation harness checks (M1-M6)
+npm run test:worker   # 25/25 Worker & client-server PHI parity tests
+npm run test:freetext # 55/55 free-text resilience & adversarial regression tests
+npm run eval:30       # 30/30 legacy baseline regression suite (216/216 total with npm test)
 
 # Serve the app locally at http://127.0.0.1:8788
 npm run serve
@@ -179,7 +184,8 @@ npm run serve
 ### Demo URL parameters
 * `/` — Outpatient Ortho (Part B), loads `OP-02`
 * `/?pack=home-health` — Home Health PT (Part A), loads `HH-02`
-* `/?case=OP-04` — Deep-links directly to any preset (`OP-01`–`OP-04`, `HH-01`–`HH-03`)
+* `/?case=blank` — Blank Outpatient PT sandbox (`/?pack=home-health&case=blank` for Home Health sandbox)
+* `/?case=OP-04` — Deep-links directly to any preset (`OP-01`–`OP-04`, `HH-01`–`HH-03`, or `blank`)
 
 ### Optional Cloudflare Worker (`eval/worker/`)
 The app works 100% offline by default. If you want to test live JSON-mode extraction through Cloudflare Workers AI (`Llama 3.1 8B` with `Gemma 4 26B` fallback) or a Gemini BYOK key (held in browser memory only):

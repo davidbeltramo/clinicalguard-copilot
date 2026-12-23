@@ -398,6 +398,7 @@ function evaluateSingleCase(tc, corpus, evaluateClinicalNote) {
       corpus: activeCorpus,
       extractionOverride: tc.extractionOverride ?? null,
       tieChoiceCode: tc.tieChoiceCode ?? null,
+      tieChoiceCodes: tc.tieChoiceCodes ?? null,
     });
   } catch (err) {
     return {
@@ -598,6 +599,11 @@ function evaluateSingleCase(tc, corpus, evaluateClinicalNote) {
       const actualQty = Number(actualHh[code] ?? 0);
       if (actualQty !== expectedQty) {
         failures.push(`Expected Home Health G-code ${code}=${expectedQty} unit(s), got ${actualQty}`);
+      }
+    }
+    for (const [code, actualQty] of Object.entries(actualHh)) {
+      if (Number(actualQty) > 0 && !Object.prototype.hasOwnProperty.call(exp.expectedHhAllocations, code)) {
+        failures.push(`Unexpected extra billed Home Health G-code ${code}=${actualQty} unit(s)`);
       }
     }
   }
@@ -1063,15 +1069,17 @@ async function runCli() {
     evaluateClinicalNote: authorityMod.evaluateClinicalNote,
   });
 
-  const shouldWrite = suite !== '30' || forceWrite;
+  const shouldWrite = forceWrite && suite !== '30';
   if (shouldWrite) {
     await writeFile(outPath, JSON.stringify(scorecard, null, 2) + '\n', 'utf8');
   }
   console.log(formatSummaryTable(scorecard));
   if (shouldWrite) {
     console.log(`Scorecard written to: ${outPath}`);
-  } else {
+  } else if (suite === '30') {
     console.log(`(--suite=30 regression run completed; preserved 100-case ${outPath})`);
+  } else {
+    console.log(`(Read-only eval run completed; pass --write to update ${outPath})`);
   }
 
   process.exit(scorecard.releaseGateStatus === 'RELEASE_READY' ? 0 : 1);

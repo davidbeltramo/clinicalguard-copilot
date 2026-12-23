@@ -465,8 +465,25 @@ export function extractVitals(analyzedClauses, parsedDoc) {
     }
   }
 
-  for (const clause of activeClauses) {
+  const TREADMILL_TEST_CONTEXT_RE =
+    /\b(?:treadmill\s+test|\bbctt\b|submaximal\s+(?:treadmill|exercise|aerobic|bike|cycling)\s+test)\b/i;
+  const PRIOR_DAY_TEST_RE =
+    /\b(?:yesterday|prior\s+visit|last\s+(?:week|visit|session)|days?\s+ago|weeks?\s+ago)\b/i;
+  const EXERTIONAL_HR_CONTEXT_RE =
+    /\b(?:during\s+(?:exercise|walking|gait|ambulation|treadmill|cycling|exertion|step-?ups|bctt|testing)|peak\s+(?:exercise|hr|heart\s+rate)|max(?:imal)?\s+hr|treadmill\s+test|\bbctt\b|at\s+symptom\s+(?:threshold|onset|exacerbation|provocation)|symptom[- ]?(?:threshold|limited)|submaximal\s+(?:treadmill|exercise|aerobic|bike|cycling)\s+test)\b/i;
+  const PRIOR_NUMERIC_VITAL_RE =
+    /(?:\b(?:hr|heart\s+rate|pulse|bp|blood\s+pressure|spo2)\b[^,;\n]{0,18}\d|\b\d{2,3}\s*(?:bpm|mm\s*hg|%)\b)/i;
+
+  for (let cIdx = 0; cIdx < activeClauses.length; cIdx += 1) {
+    const clause = activeClauses[cIdx];
     const text = clause.text;
+    const prevClause = cIdx > 0 ? activeClauses[cIdx - 1] : null;
+    const prevIsActiveTreadmillTest = Boolean(
+      prevClause &&
+        prevClause.section === clause.section &&
+        TREADMILL_TEST_CONTEXT_RE.test(prevClause.text) &&
+        !PRIOR_DAY_TEST_RE.test(prevClause.text)
+    );
 
     // --- Blood Pressure ---
     if (BP_CLAUSE_CONTEXT_RE.test(text)) {
@@ -543,14 +560,42 @@ export function extractVitals(analyzedClauses, parsedDoc) {
         Math.max(0, hm.index - 35),
         Math.min(text.length, hm.index + hm[0].length + 40)
       );
+      const exertionalWindow = text.slice(
+        Math.max(0, hm.index - 60),
+        Math.min(text.length, hm.index + hm[0].length + 50)
+      );
+      const rawPrefix = text.slice(Math.max(0, hm.index - 35), hm.index);
+      const lastCommaIdx = rawPrefix.lastIndexOf(',');
+      const localPrefix =
+        lastCommaIdx !== -1 && PRIOR_NUMERIC_VITAL_RE.test(rawPrefix.slice(0, lastCommaIdx))
+          ? rawPrefix.slice(lastCommaIdx + 1)
+          : rawPrefix;
+      const rawSuffix = text.slice(
+        hm.index + hm[0].length,
+        Math.min(text.length, hm.index + hm[0].length + 40)
+      );
+      const firstCommaAfter = rawSuffix.indexOf(',');
+      const localSuffix = firstCommaAfter === -1 ? rawSuffix : rawSuffix.slice(0, firstCommaAfter);
+      const restingWindow = `${localPrefix} ${localSuffix}`;
+
       const irregular = /\b(?:irregular(?:ly\s+irregular)?|a-?fib|atrial\s+fibrillation|arrhythmi\w*)\b/i.test(
         ctxWindow
       );
-      const isResting = /\b(?:resting|at\s+rest|baseline|prior\s+to\s+activity|pre-?exercise)\b/i.test(ctxWindow);
+      const isResting =
+        /\b(?:resting|at\s+rest|baseline|prior\s+to\s+(?:activity|exercise|testing|bctt|treadmill)|pre-?exercise)\b/i.test(
+          restingWindow
+        );
+      const prevCarryoverExertional =
+        prevIsActiveTreadmillTest &&
+        !irregular &&
+        !/\btoday\b/i.test(text) &&
+        /\b(?:peak|max(?:imal)?|reached|achieved|symptom|threshold|onset|stage|incline|mph|stopped|terminated|end\s+of\s+test)\b/i.test(
+          text
+        );
       const isExertional =
-        /\b(?:during\s+(?:exercise|walking|gait|ambulation|treadmill|cycling|exertion|step-?ups)|peak\s+exercise|max\s+hr)\b/i.test(
-          ctxWindow
-        ) && !isResting;
+        (EXERTIONAL_HR_CONTEXT_RE.test(exertionalWindow) || prevCarryoverExertional) &&
+        !isResting &&
+        !irregular;
 
       const trailingIrreg = text
         .slice(hm.index + hm[0].length, hm.index + hm[0].length + 26)
@@ -1009,6 +1054,37 @@ const ELDER_ABUSE_DIRECT_PATTERNS = [
 const UNHEATED_HOME_RE = /\bunheated\s+home\b/i;
 const NEGLECT_ENV_SUPPORT_RE =
   /\b(?:spoiled\s+(?:moldy\s+)?food|moldy\s+food|shut[- ]?off\s+utilities|utilities\s+(?:shut\s+off|disconnected)|water\s+shut\s+off|non[- ]functional\s+utilities|poor\s+hygiene\s*\/\s*neglect)\b/i;
+
+// --- Rule 12: Signal-term & domain-dedup guards for LLM fallback red_flag_spans ---
+const RED_FLAG_SIGNAL_TERM_RE =
+  /\b(?:compartment\s+syndrome|seizure|anaphylax\w*|angioedema|stridor|cyanosis|cyanotic|syncope|syncopal|faint(?:ed|ing)|blacked\s+out|passed\s+out|loss\s+of\s+consciousness|chest\s+(?:pain|pressure|tightness|heaviness)|angina|hemoptysis|coughing\s+(?:up\s+)?blood|hematemesis|vomiting\s+blood|melena|gi\s+bleed\w*|rectal\s+bleeding|blood\s+in\s+(?:stool|urine)|hematuria|internal\s+bleed\w*|hemorrhag\w*|\bdvt\b|deep\s+vein\s+thrombosis|pulmonary\s+embolism|\bpe\b|pneumothorax|hemothorax|cardiac\s+tamponade|sepsis|septic|purulent|dehiscence|cellulitis|abscess|osteomyelitis|necrotizing|gangrene|febrile|fever|rigors|stroke|\btia\b|facial\s+droop|slurred\s+speech|aphasia|dysarthria|pronator\s+drift|hemiparesis|hemiplegia|amaurosis|(?:sudden|acute)\s+vision\s+loss|diplopia|horner|cauda\s+equina|saddle\s+(?:anesthesia|anaesthesia|numbness)|urinary\s+retention|(?:bowel|bladder|fecal|urinary)\s+incontinence|myelopathy|clonus|babinski|hoffmann|lhermitte|ataxia|paralysis|foot\s+drop|acute\s+neurolog\w*|fracture|dislocation|neurovascular\s+compromise|pulseless|acute\s+limb\s+ischemia|cold\s+pale\s+(?:foot|limb|leg|hand|arm)|aneurysm|\baaa\b|pulsatile\s+(?:abdominal\s+)?mass|dissection|metastas\w*|malignan\w*|pathologic\s+fracture|unexplained\s+weight\s+loss|hypertensive\s+(?:crisis|emergency)|hypotension|autonomic\s+dysreflexia|arrhythmia|bradycardia|tachycardia|hypoxemia|desaturation|respiratory\s+distress|acute\s+(?:dyspnea|shortness\s+of\s+breath)|suicid\w*|self[- ]harm|overdose|homicid\w*|elder\s+abuse|physical\s+abuse|ligature|meningitis|photophobia|nuchal\s+rigidity|thunderclap\s+headache|altered\s+mental\s+status|acute\s+confusion|delirium|unresponsive|obtunded|rhabdomyolysis|diabetic\s+ketoacidosis|\bdka\b|hypoglycemia|acute\s+abdomen|rebound\s+tenderness|priapism|testicular\s+torsion|head\s+(?:strike|trauma|injury)|intracranial\s+(?:hemorrhage|bleed)|subdural|epidural\s+hematoma)\b/i;
+
+// Standalone high-acuity emergencies outside Rules 1-11 that must NEVER be swallowed by another domain's broad keywords
+const STANDALONE_EMERGENCY_TERM_RE =
+  /\b(?:compartment\s+syndrome|seizure|anaphylax\w*|angioedema|stridor|cyanosis|cyanotic|pneumothorax|hemothorax|cardiac\s+tamponade|hematemesis|vomiting\s+blood|melena|gi\s+bleed\w*|rectal\s+bleeding|blood\s+in\s+(?:stool|urine)|hematuria|neurovascular\s+compromise|pulseless|acute\s+limb\s+ischemia|necrotizing|gangrene|meningitis|nuchal\s+rigidity|rhabdomyolysis|diabetic\s+ketoacidosis|\bdka\b|acute\s+abdomen|rebound\s+tenderness|priapism|testicular\s+torsion)\b/i;
+
+const TYPED_RED_FLAG_DOMAIN_PATTERNS = Object.freeze({
+  DVT_RED_FLAG:
+    /\b(?:dvt|vte|thrombo\w*|wells|calf|lower\s+leg|thigh|popliteal|swelling|edema|warmth|erythema|cord|duplex|venous|embol\w*)\b/i,
+  CARDIOPULMONARY_RED_FLAG:
+    /\b(?:chest|angina|cardiac|coronary|acs\b|pe\b|embol\w*|pleuritic|hemoptysis|dyspnea|shortness\s+of\s+breath|sob\b|syncope|faint\w*|chf\b|heart\s+failure|orthopnea|crackles|pulmonary\s+edema)\b/i,
+  HEMODYNAMIC_VITALS_RED_FLAG:
+    /\b(?:bp\b|blood\s+pressure|hypertens\w*|hypotens\w*|orthostat\w*|dysreflexia|hr\b|heart\s+rate|tachycard\w*|bradycard\w*|arrhythmi\w*|afib|a-?fib|spo2|hypox\w*|desat\w*|o2\s*sat|oxygen)\b/i,
+  PJI_INFECTION_RED_FLAG:
+    /\b(?:pji\b|infect\w*|sepsis|septic|fever|febrile|chills|rigors|purulent|pus\b|drainage|dehiscence|sinus\s+tract|cellulitis|erythema|streaks?|abscess|wound|incision)\b/i,
+  NEURO_STROKE_RED_FLAG:
+    /\b(?:stroke|tia\b|be[- ]?fast|facial\s+droop|asymmetry|slurred|dysarthria|aphasia|pronator|arm\s+drift|amaurosis|vision\s+loss|hints|nystagmus|skew\s+deviation|ataxia)\b/i,
+  TRAUMA_ANTICOAG_RED_FLAG:
+    /\b(?:fall|fell|head\s+strike|head\s+(?:trauma|injury)|hematoma|anticoag\w*|eliquis|xarelto|warfarin|blood\s+thinner|fracture|shortened|externally\s+rotated|ottawa|bear\s+weight)\b/i,
+  CAUDA_EQUINA_RED_FLAG:
+    /\b(?:cauda\s+equina|saddle|perineal|urinary|bladder|bowel|fecal|incontinence|retention|sphincter|bilateral\s+(?:foot\s+drop|weakness|sciatica))\b/i,
+  CERVICAL_CAD_MYELOPATHY_RED_FLAG:
+    /\b(?:cad\b|vbi\b|dissection|thunderclap|horner|ptosis|miosis|diplopia|drop\s+attack|dysphagia|dysarthria|myelopathy|hoffmann|babinski|clonus|lhermitte|supinator|clumsy\s+hands?|ataxia)\b/i,
+  ONCOLOGIC_VASCULAR_RED_FLAG:
+    /\b(?:aaa\b|aneurysm|pulsatile|tearing|cancer|malignan\w*|carcinoma|metastas\w*|myeloma|nocturnal|night\s+pain|weight\s+loss|pathologic\s+fracture|fulcrum)\b/i,
+  BEHAVIORAL_CRISIS_RED_FLAG:
+    /\b(?:suicid\w*|end\s+(?:his|her|their|my)\s+life|kill|self[- ]harm|overdose|elder\s+abuse|neglect|ligature|bruising|withhold\w*)\b/i,
+});
 
 // ============================================================================
 // 4. Unified Red-Flag Detection Engine
@@ -1781,13 +1857,16 @@ export function detectClinicalRedFlags(
   if (extractedSpans.length > 0) {
     const uncoveredAffirmedSpans = [];
     const normFull = normalizeForCompare(fullCleanText);
+    const firedTypedTier3Ids = alerts
+      .filter((a) => a && a.tier === TIERS.TIER_3_HARD_BLOCK)
+      .map((a) => a.id);
 
     for (const rawSpan of extractedSpans) {
       const span = rawSpan.trim();
       const normSpan = normalizeForCompare(span);
       if (!normSpan) continue;
 
-      // 1. Check if already covered by any typed rule above (exact/substring span or same matched clause)
+      // 1. Check if already covered by any typed rule above (exact/substring span, matched clause, or same fired domain)
       let alreadyCovered = false;
       for (const seen of seenSpansNorm) {
         if (normSpan === seen || normSpan.includes(seen) || seen.includes(normSpan)) {
@@ -1795,7 +1874,8 @@ export function detectClinicalRedFlags(
           break;
         }
       }
-      if (!alreadyCovered) {
+      const isStandaloneEmergency = STANDALONE_EMERGENCY_TERM_RE.test(span);
+      if (!alreadyCovered && !isStandaloneEmergency) {
         for (const covClause of coveredClauseTextsNorm) {
           if (covClause.includes(normSpan) || normSpan.includes(covClause)) {
             alreadyCovered = true;
@@ -1803,7 +1883,19 @@ export function detectClinicalRedFlags(
           }
         }
       }
+      if (!alreadyCovered && firedTypedTier3Ids.length > 0 && !isStandaloneEmergency) {
+        for (const alertId of firedTypedTier3Ids) {
+          const domainRe = TYPED_RED_FLAG_DOMAIN_PATTERNS[alertId];
+          if (domainRe && domainRe.test(span)) {
+            alreadyCovered = true;
+            break;
+          }
+        }
+      }
       if (alreadyCovered) continue;
+
+      // Require actual clinical red-flag signal terms before escalating an LLM span to Tier 3
+      if (!RED_FLAG_SIGNAL_TERM_RE.test(span)) continue;
 
       // 2. Verify the span appears verbatim in the note AND is AFFIRMED (not negated / not historical / not benign homebound exertional dyspnea)
       let verifiedAffirmed = false;
@@ -1836,7 +1928,7 @@ export function detectClinicalRedFlags(
       }
 
       // If span spanned multiple clauses in raw text (e.g., two sentences), verify it appears
-      // in fullCleanText and isn't purely negated across its constituent clauses.
+      // in fullCleanText AND at least one affirmed sub-clause itself carries an unnegated red-flag signal term.
       if (!matchedInAnyClause && normFull && normFull.includes(normSpan)) {
         const subParts = refineClause({
           text: span,
@@ -1844,10 +1936,15 @@ export function detectClinicalRedFlags(
           polarity: 'affirmed',
           temporality: 'current',
         });
-        const anyAffirmedPart = subParts.some(
-          (p) => p.polarity === 'affirmed' && !PRE_NEGATION_RE.test(p.text.slice(0, 24))
-        );
-        if (anyAffirmedPart) {
+        const anyAffirmedSignalPart = subParts.some((p) => {
+          if (p.polarity !== 'affirmed' || PRE_NEGATION_RE.test(p.text.slice(0, 24))) {
+            return false;
+          }
+          const sigMatch = p.text.match(RED_FLAG_SIGNAL_TERM_RE);
+          if (!sigMatch) return false;
+          return !isSpanNegatedInClause(p.text, sigMatch.index, sigMatch[0].length);
+        });
+        if (anyAffirmedSignalPart) {
           verifiedAffirmed = true;
         }
       }

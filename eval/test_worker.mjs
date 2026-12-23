@@ -2,8 +2,9 @@
  * ClinicalGuard Copilot — Live Cloudflare Worker Integration & Client-Server PHI Parity Test Suite
  *
  * Imports `eval/worker/index.js` directly and exercises `worker.fetch(request, env)` across
- * 20 live contract, CORS, PHI-blocking, prompt-building, CPT-normalization, model-fallback,
- * security, payload-cap, rate-limiting, mode-isolation, and Client<->Worker PHI parity scenarios.
+ * 25 live contract, CORS, PHI-blocking, prompt-building, CPT/ROM/numeric-normalization,
+ * model-fallback, security, payload-cap, rate-limiting, mode-isolation, 9-domain URL allowlist,
+ * recursive nested pocContext, and Client<->Worker PHI parity scenarios.
  */
 
 import { readFile } from 'node:fs/promises';
@@ -11,13 +12,17 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import worker from './worker/index.js';
-import { scanAndRedactPhi } from '../core/phi_guard.js';
+import { scanAndRedactPhi, scanPocContext } from '../core/phi_guard.js';
+import { validateExtractionPayload } from '../core/schemas.js';
 
 const evalDir = path.dirname(fileURLToPath(import.meta.url));
 const rootDir = path.resolve(evalDir, '..');
-const ragCorpus = JSON.parse(
-  await readFile(path.join(rootDir, 'data', 'rag_corpus.json'), 'utf8')
-);
+const [ragCorpusRaw, clientPhiSrc, workerSrc] = await Promise.all([
+  readFile(path.join(rootDir, 'data', 'rag_corpus.json'), 'utf8'),
+  readFile(path.join(rootDir, 'core', 'phi_guard.js'), 'utf8'),
+  readFile(path.join(evalDir, 'worker', 'index.js'), 'utf8'),
+]);
+const ragCorpus = JSON.parse(ragCorpusRaw);
 
 const ALLOWED_ORIGIN = 'https://davidbeltramo.github.io';
 const ENDPOINT_URL = 'https://clinicalguard-copilot-api.example.workers.dev/api/extract-clinical';
@@ -593,6 +598,375 @@ await runTest('21. Home Health mode preserves days_since_pt_reassessment & home_
       gcodes: opData.extraction?.home_health_g_codes,
     })}`
   );
+});
+
+// 22. 9-domain ALLOWED_PUBLIC_GUIDELINE_DOMAINS Client <-> Worker parity (including aaos.org & spoofed domains)
+await runTest('22. 9-domain ALLOWED_PUBLIC_GUIDELINE_DOMAINS Client <-> Worker parity (allows aaos.org, blocks evil.example & evil-aaos.org)', async () => {
+  // Verify exact 9-domain constant parity between core/phi_guard.js and eval/worker/index.js
+  const extractDomainList = (src) => {
+    const m = src.match(/ALLOWED_PUBLIC_GUIDELINE_DOMAINS\s*=\s*Object\.freeze\(\[([\s\S]*?)\]\)/);
+    assert(Boolean(m), 'Could not locate ALLOWED_PUBLIC_GUIDELINE_DOMAINS definition');
+    return [...m[1].matchAll(/['"]([^'"]+)['"]/g)].map((x) => x[1]);
+  };
+  const clientDomains = extractDomainList(clientPhiSrc);
+  const workerDomains = extractDomainList(workerSrc);
+  assert(
+    clientDomains.length === 9 &&
+      workerDomains.length === 9 &&
+      JSON.stringify(clientDomains) === JSON.stringify(workerDomains),
+    `ALLOWED_PUBLIC_GUIDELINE_DOMAINS drift: client=${JSON.stringify(clientDomains)} vs worker=${JSON.stringify(workerDomains)}`
+  );
+
+  const urlProbes = [
+    // All 9 allowlisted public clinical guideline / terminology domains (must pass BOTH Client & Worker)
+    { url: 'https://www.cms.gov/regulations-and-guidance/test', expectPhi: false },
+    { url: 'https://www.apta.org/patient-care/test', expectPhi: false },
+    { url: 'https://hl7.org/fhir/R4/careplan.html', expectPhi: false },
+    { url: 'https://orthoinfo.aaos.org/en/recovery/', expectPhi: false },
+    { url: 'https://www.aaos.org/test', expectPhi: false },
+    { url: 'https://aaos.org/test', expectPhi: false },
+    { url: 'http://unitsofmeasure.org/ucum', expectPhi: false },
+    { url: 'http://www.ama-assn.org/go/cpt', expectPhi: false },
+    { url: 'http://loinc.org/41347-6', expectPhi: false },
+    { url: 'http://snomed.info/sct', expectPhi: false },
+    // Disallowed & spoofed domains (must block BOTH Client & Worker as URL_OR_IP)
+    { url: 'https://evil.example/patient', expectPhi: true },
+    { url: 'https://evil-aaos.org/test', expectPhi: true },
+    { url: 'https://aaos.org.evil.example/test', expectPhi: true },
+    { url: 'https://aaos.org@evil.example/patient', expectPhi: true },
+  ];
+
+  const mismatches = [];
+  for (const probe of urlProbes) {
+    const text = `Guideline reference: ${probe.url} reviewed during R knee flexion 105 deg session.`;
+    const clientRes = scanAndRedactPhi(text);
+    const { env, aiCalls } = createMockEnv();
+    const resp = await worker.fetch(
+      makePostRequest({ redactedNote: text, mode: 'outpatient_ortho', retrievedChunks: [] }),
+      env
+    );
+    const data = await resp.json();
+    const workerBlocked = resp.status === 422;
+
+    if (
+      clientRes.hasPhi !== probe.expectPhi ||
+      workerBlocked !== probe.expectPhi ||
+      clientRes.hasPhi !== workerBlocked
+    ) {
+      mismatches.push(
+        `${probe.url} -> expect=${probe.expectPhi}, client=${clientRes.hasPhi}, worker=${workerBlocked} (HTTP ${resp.status})`
+      );
+      continue;
+    }
+
+    if (probe.expectPhi) {
+      const clientHasUrlCat = clientRes.findings.some((f) => f.category === 'URL_OR_IP');
+      const workerHasUrlCat = Array.isArray(data.categories) && data.categories.includes('URL_OR_IP');
+      if (!clientHasUrlCat || !workerHasUrlCat || aiCalls.length !== 0 || clientRes.redactedText.includes(probe.url)) {
+        mismatches.push(
+          `${probe.url} -> blocked check failed (clientCat=${clientHasUrlCat}, workerCat=${workerHasUrlCat}, aiCalls=${aiCalls.length})`
+        );
+      }
+    } else if (!clientRes.redactedText.includes(probe.url) || aiCalls.length !== 1) {
+      mismatches.push(
+        `${probe.url} -> allowed URL check failed (preserved=${clientRes.redactedText.includes(probe.url)}, aiCalls=${aiCalls.length})`
+      );
+    }
+  }
+  assert(mismatches.length === 0, `URL allowlist Client<->Worker parity mismatches:\n  ${mismatches.join('\n  ')}`);
+});
+
+// 23. Recursive nested pocContext PHI parity (meta.notes & smuggled non-string diagnosis/activePrecautions/treatedSide)
+await runTest('23. Recursive nested pocContext PHI parity (meta.notes & smuggled non-string diagnosis/activePrecautions/treatedSide)', async () => {
+  const cleanNote = 'R knee flexion 110 deg. 20 min 97110 therapeutic exercise with tactile cueing.';
+  const pocProbes = [
+    {
+      label: 'nested meta.notes SSN',
+      pocContext: { treatedSide: 'R', meta: { notes: ['SSN 123-45-6789'] } },
+      expectPhi: true,
+      expectCategory: 'SSN',
+      rawSecret: '123-45-6789',
+    },
+    {
+      label: 'smuggled non-string diagnosis object',
+      pocContext: { treatedSide: 'R', diagnosis: { primary: 'Patient: Marcus Vance R TKA' } },
+      expectPhi: true,
+      expectCategory: 'PATIENT_NAME',
+      rawSecret: 'Marcus Vance',
+    },
+    {
+      label: 'smuggled non-string activePrecautions array-of-object',
+      pocContext: { treatedSide: 'R', activePrecautions: [{ note: 'Callback 503-555-0199' }] },
+      expectPhi: true,
+      expectCategory: 'PHONE',
+      rawSecret: '503-555-0199',
+    },
+    {
+      label: 'smuggled non-array plain-object activePrecautions',
+      pocContext: { treatedSide: 'R', activePrecautions: { custom: 'Callback 503-555-0199' } },
+      expectPhi: true,
+      expectCategory: 'PHONE',
+      rawSecret: '503-555-0199',
+    },
+    {
+      label: 'smuggled non-string treatedSide object',
+      pocContext: { treatedSide: { side: 'R', raw: 'DOB: 04/12/1968' } },
+      expectPhi: true,
+      expectCategory: 'DOB',
+      rawSecret: '04/12/1968',
+    },
+    {
+      label: 'depth-3 recursive nested pocContext email',
+      pocContext: { treatedSide: 'R', meta: { audit: { contact: ['patient.test@example.com'] } } },
+      expectPhi: true,
+      expectCategory: 'EMAIL',
+      rawSecret: 'patient.test@example.com',
+    },
+    {
+      label: 'clean nested pocContext',
+      pocContext: {
+        treatedSide: 'R',
+        diagnosis: 'Right TKA POD 14',
+        activePrecautions: ['tka_post_op_protocol'],
+        meta: { notes: ['R knee flexion 110 deg'] },
+      },
+      expectPhi: false,
+      expectCategory: null,
+      rawSecret: null,
+    },
+  ];
+
+  for (const probe of pocProbes) {
+    const clientRes = scanPocContext(probe.pocContext);
+    const { env, aiCalls } = createMockEnv();
+    const resp = await worker.fetch(
+      makePostRequest({
+        redactedNote: cleanNote,
+        mode: 'outpatient_ortho',
+        retrievedChunks: [],
+        pocContext: probe.pocContext,
+      }),
+      env
+    );
+    const data = await resp.json();
+    const workerBlocked = resp.status === 422;
+
+    assert(
+      clientRes.hasPhi === probe.expectPhi && workerBlocked === probe.expectPhi,
+      `${probe.label}: expect=${probe.expectPhi}, client=${clientRes.hasPhi}, worker=${workerBlocked} (HTTP ${resp.status})`
+    );
+    if (probe.expectPhi) {
+      assert(
+        clientRes.findings.some((f) => f.category === probe.expectCategory),
+        `${probe.label}: Client missing category ${probe.expectCategory}`
+      );
+      assert(
+        Array.isArray(data.categories) && data.categories.includes(probe.expectCategory),
+        `${probe.label}: Worker missing category ${probe.expectCategory} in ${JSON.stringify(data.categories)}`
+      );
+      assert(
+        !JSON.stringify(clientRes.redactedPocContext).includes(probe.rawSecret),
+        `${probe.label}: Client failed to scrub raw "${probe.rawSecret}" from redactedPocContext`
+      );
+      assert(aiCalls.length === 0, `${probe.label}: AI must NOT be invoked on nested pocContext PHI block`);
+    } else {
+      assert(resp.status === 200 && aiCalls.length === 1, `${probe.label}: Clean nested pocContext should pass (HTTP 200)`);
+    }
+  }
+});
+
+// 24. Free-text PHI edge-case parity (dates, PT signature vs Pt: patient names, HEP reps)
+await runTest('24. Free-text PHI edge-case parity (bare Date, Date of Visit full scrub, PT signature vs Pt: patient names, HEP reps)', async () => {
+  const probes = [
+    {
+      text: 'Date: 03/15/2026',
+      expectPhi: true,
+      expectCategory: 'SERVICE_DATE',
+      exactRedacted: '[REDACTED_DATE]',
+    },
+    {
+      text: 'Date of Visit: 03/15/2026',
+      expectPhi: true,
+      expectCategory: 'SERVICE_DATE',
+      exactRedacted: '[REDACTED_DATE]',
+    },
+    {
+      text: 'Date of Visit: 03/15/2026. R knee flexion 105 deg.',
+      expectPhi: true,
+      expectCategory: 'SERVICE_DATE',
+      exactRedacted: '[REDACTED_DATE]. R knee flexion 105 deg.',
+    },
+    {
+      text: 'PT: David Beltramo, DPT',
+      expectPhi: false,
+      expectCategory: null,
+      exactRedacted: 'PT: David Beltramo, DPT',
+    },
+    {
+      text: 'PT: Jane Doe, DPT, OCS',
+      expectPhi: false,
+      expectCategory: null,
+      exactRedacted: 'PT: Jane Doe, DPT, OCS',
+    },
+    {
+      text: 'Pt: John Smith, PT eval today.',
+      expectPhi: true,
+      expectCategory: 'PATIENT_NAME',
+      exactRedacted: 'Pt: [REDACTED_NAME], PT eval today.',
+      forbiddenRaw: 'John Smith',
+    },
+    {
+      text: 'Pt: John Smith, DO NOT WEIGHT BEAR.',
+      expectPhi: true,
+      expectCategory: 'PATIENT_NAME',
+      exactRedacted: 'Pt: [REDACTED_NAME], DO NOT WEIGHT BEAR.',
+      forbiddenRaw: 'John Smith',
+    },
+    {
+      text: 'HEP up to date 10-12-15 reps completed.',
+      expectPhi: false,
+      expectCategory: null,
+      exactRedacted: 'HEP up to date 10-12-15 reps completed.',
+    },
+  ];
+
+  for (const probe of probes) {
+    const clientRes = scanAndRedactPhi(probe.text);
+    const { env, aiCalls } = createMockEnv();
+    const resp = await worker.fetch(
+      makePostRequest({ redactedNote: probe.text, mode: 'outpatient_ortho', retrievedChunks: [] }),
+      env
+    );
+    const data = await resp.json();
+    const workerBlocked = resp.status === 422;
+
+    assert(
+      clientRes.hasPhi === probe.expectPhi && workerBlocked === probe.expectPhi,
+      `"${probe.text}" -> expect=${probe.expectPhi}, client=${clientRes.hasPhi}, worker=${workerBlocked} (HTTP ${resp.status})`
+    );
+    if (probe.expectCategory) {
+      assert(
+        clientRes.findings.some((f) => f.category === probe.expectCategory),
+        `"${probe.text}" -> Client missing category ${probe.expectCategory}: ${JSON.stringify(clientRes.findings)}`
+      );
+      assert(
+        Array.isArray(data.categories) && data.categories.includes(probe.expectCategory),
+        `"${probe.text}" -> Worker missing category ${probe.expectCategory}: ${JSON.stringify(data.categories)}`
+      );
+      assert(aiCalls.length === 0, `"${probe.text}" -> AI must NOT be called when blocked`);
+    } else {
+      assert(resp.status === 200 && aiCalls.length === 1, `"${probe.text}" -> Clean text should pass (HTTP 200)`);
+    }
+    if (probe.exactRedacted !== undefined) {
+      assert(
+        clientRes.redactedText === probe.exactRedacted,
+        `"${probe.text}" -> Expected exact redactedText "${probe.exactRedacted}", got "${clientRes.redactedText}"`
+      );
+    }
+    if (probe.forbiddenRaw) {
+      assert(
+        !clientRes.redactedText.includes(probe.forbiddenRaw),
+        `"${probe.text}" -> Raw PHI "${probe.forbiddenRaw}" leaked in "${clientRes.redactedText}"`
+      );
+    }
+  }
+});
+
+// 25. Worker numeric normalization for unit-suffixed & Unicode-minus LLM outputs (parseRomDegrees & parseMinutesInt)
+await runTest('25. Worker numeric normalization parses unit-suffixed & Unicode-minus ROM/minutes while rejecting ambiguous ranges', async () => {
+  // Outpatient ROM + timed CPT normalization
+  const { env: opEnv } = createMockEnv({
+    aiHandler: () => ({
+      response: makeValidExtraction({
+        stated_rom: [
+          { joint: 'Right knee extension', degrees: '-5 deg', source_quote: 'R knee ext -5 deg' },
+          { joint: 'Left knee extension', degrees: '\u22125\u00b0', source_quote: 'L knee ext -5 deg' },
+          { joint: 'Right knee flexion', degrees: '105\u00b0', source_quote: 'R knee flexion 105 deg' },
+          { joint: 'Right knee neutral', degrees: '-0 deg', source_quote: 'R knee ext 0 deg' },
+          { joint: 'Right knee arc', degrees: '5-110 deg', source_quote: 'R knee AROM 5-110 deg' },
+          { joint: 'Out of range ROM', degrees: '250 deg', source_quote: '250 deg' },
+        ],
+        timed_cpt_minutes: [
+          { code: '97110', minutes: '15 min', source_quote: '15 min 97110' },
+          { code: '97140', minutes: '45 mins', source_quote: '45 mins 97140' },
+          { code: '97112', minutes: '15.0 min', source_quote: '15 min 97112' },
+          { code: '97530', minutes: '15-20 min', source_quote: '15-20 min 97530' },
+          { code: '97116', minutes: '15.5 min', source_quote: '15.5 min 97116' },
+          { code: '97035', minutes: '250 min', source_quote: '250 min 97035' },
+        ],
+      }),
+    }),
+  });
+
+  const opResp = await worker.fetch(
+    makePostRequest({
+      redactedNote: 'R knee flexion 105 deg, ext -5 deg. 15 min 97110 and 45 mins 97140 with tactile cueing.',
+      mode: 'outpatient_ortho',
+      retrievedChunks: [],
+    }),
+    opEnv
+  );
+  const opData = await opResp.json();
+  assert(opResp.status === 200, `Expected 200 for OP numeric normalization, got ${opResp.status}`);
+  const opSchema = validateExtractionPayload(opData.extraction);
+  assert(opSchema.valid, `Normalized OP extraction failed core/schemas.js validation: ${opSchema.errors.join('; ')}`);
+
+  const roms = opData.extraction?.stated_rom || [];
+  assert(roms.length === 6, `Expected 6 ROM entries, got ${roms.length}`);
+  assert(roms[0].degrees === -5, `Expected "-5 deg" -> -5, got ${JSON.stringify(roms[0].degrees)}`);
+  assert(roms[1].degrees === -5, `Expected "−5°" (Unicode minus) -> -5, got ${JSON.stringify(roms[1].degrees)}`);
+  assert(roms[2].degrees === 105, `Expected "105°" -> 105, got ${JSON.stringify(roms[2].degrees)}`);
+  assert(Object.is(roms[3].degrees, 0), `Expected "-0 deg" -> +0 (not -0), got ${JSON.stringify(roms[3].degrees)}`);
+  assert(roms[4].degrees === null, `Expected ambiguous range "5-110 deg" -> null, got ${JSON.stringify(roms[4].degrees)}`);
+  assert(roms[5].degrees === null, `Expected out-of-range "250 deg" -> null, got ${JSON.stringify(roms[5].degrees)}`);
+
+  const cpts = opData.extraction?.timed_cpt_minutes || [];
+  assert(cpts.length === 3, `Expected 3 valid CPT entries (range/fractional/out-of-bounds dropped), got ${JSON.stringify(cpts)}`);
+  assert(
+    cpts[0].code === '97110' && cpts[0].minutes === 15,
+    `Expected "15 min" -> 15, got ${JSON.stringify(cpts[0])}`
+  );
+  assert(
+    cpts[1].code === '97140' && cpts[1].minutes === 45,
+    `Expected "45 mins" -> 45, got ${JSON.stringify(cpts[1])}`
+  );
+  assert(
+    cpts[2].code === '97112' && cpts[2].minutes === 15,
+    `Expected "15.0 min" -> 15, got ${JSON.stringify(cpts[2])}`
+  );
+  assert(
+    !cpts.some((c) => ['97530', '97116', '97035'].includes(c.code)),
+    `Expected range/fractional/out-of-range CPT minutes rejected, got ${JSON.stringify(cpts)}`
+  );
+
+  // Home Health G-code minutes normalization (unit-suffixed accepted, range -> null)
+  const { env: hhEnv } = createMockEnv({
+    aiHandler: () => ({
+      response: makeValidExtraction({
+        mode: 'home_health_oasis',
+        home_health_g_codes: [
+          { code: 'G0151', minutes: '45 mins', source_quote: 'G0151 45 mins' },
+          { code: 'G0159', minutes: '15-20 min', source_quote: 'G0159 15-20 min' },
+        ],
+      }),
+    }),
+  });
+  const hhResp = await worker.fetch(
+    makePostRequest({
+      redactedNote: 'Home health PT G0151 45 mins with rolling walker and taxing effort leaving home.',
+      mode: 'home_health_oasis',
+      retrievedChunks: [],
+    }),
+    hhEnv
+  );
+  const hhData = await hhResp.json();
+  assert(hhResp.status === 200, `Expected 200 for HH numeric normalization, got ${hhResp.status}`);
+  const hhSchema = validateExtractionPayload(hhData.extraction);
+  assert(hhSchema.valid, `Normalized HH extraction failed core/schemas.js validation: ${hhSchema.errors.join('; ')}`);
+  const gcodes = hhData.extraction?.home_health_g_codes || [];
+  assert(gcodes.length === 2, `Expected 2 G-code entries, got ${JSON.stringify(gcodes)}`);
+  assert(gcodes[0].code === 'G0151' && gcodes[0].minutes === 45, `Expected G0151 "45 mins" -> 45, got ${JSON.stringify(gcodes[0])}`);
+  assert(gcodes[1].code === 'G0159' && gcodes[1].minutes === null, `Expected G0159 "15-20 min" -> null, got ${JSON.stringify(gcodes[1])}`);
 });
 
 console.log(`\nWORKER TEST SUMMARY: ${passed}/${passed + failed} passed.`);

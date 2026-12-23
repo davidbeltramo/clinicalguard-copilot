@@ -683,6 +683,7 @@ export function evaluateClinicalNote(opts = {}) {
     extractionOverride = null,
     engineMode = 'deterministic_local',
     tieChoiceCode = null,
+    tieChoiceCodes = null,
     signoffMeta = null,
   } = safeOpts;
 
@@ -738,16 +739,23 @@ export function evaluateClinicalNote(opts = {}) {
     normalizedMode
   );
 
-  // 7. Deterministic billing math (ONLY grounded timed CPT entries feed 8-Minute Rule & FHIR!)
+  // 7. Deterministic billing math (ONLY grounded timed CPT / HH G-code entries feed billing & FHIR!)
   const groundedCptEntries = Array.isArray(grounding?.verifiedCptMinutes)
     ? grounding.verifiedCptMinutes.filter((c) => c && c.grounded)
     : [];
-  const billing = calculateEightMinuteRule(groundedCptEntries, tieChoiceCode);
+  const effectiveTieChoice =
+    Array.isArray(tieChoiceCodes) && tieChoiceCodes.length > 0
+      ? tieChoiceCodes
+      : tieChoiceCode;
+  const billing = calculateEightMinuteRule(groundedCptEntries, effectiveTieChoice);
 
+  const groundedHhGCodes = Array.isArray(grounding?.verifiedHhGCodes)
+    ? grounding.verifiedHhGCodes.filter((g) => g && g.grounded)
+    : [];
   const hhGCodesInput =
     normalizedMode === MODES.HOME_HEALTH_OASIS
       ? Array.isArray(extraction?.home_health_g_codes)
-        ? extraction.home_health_g_codes
+        ? groundedHhGCodes
         : extractHomeHealthGCodes(parsedDoc)
       : [];
   const hhBilling = calculateHomeHealthGCodeUnits(hhGCodesInput);
@@ -777,6 +785,7 @@ export function evaluateClinicalNote(opts = {}) {
     hhBilling,
     findings,
     grounding,
+    rag,
     pocContext: safePocContext,
     signoffMeta,
   });

@@ -31,6 +31,7 @@ import {
   evaluateLaterality,
   evaluatePrecautions,
 } from './anatomy_graph.js';
+import { isOutOfScopePrimaryRequest } from './rag_retriever.js';
 
 const TIMED_CPT_SET = new Set(TIMED_CPT_CODES);
 const UNTIMED_CPT_SET = new Set(UNTIMED_CPT_CODES);
@@ -335,12 +336,13 @@ function findGroundedQuoteIndex(normQuote, normNote, options = {}) {
 
 /**
  * Computes CMS Pub. 100-04 Ch. 5 §20.2 Outpatient 8-Minute Rule timed CPT units
- * with strict timed-code filtering, overflow guard, and interactive clinician tie resolution.
+ * with strict timed-code filtering, overflow guard, and interactive clinician tie resolution
+ * (supporting both single-unit string and multi-unit string[] tie choices).
  *
  * @param {Array<{ code: string, minutes: number, source_quote?: string }>} timedCptMinutes
- * @param {string|null} [tieChoiceCode=null]
+ * @param {string|string[]|null} [tieChoice=null]
  */
-export function calculateEightMinuteRule(timedCptMinutes, tieChoiceCode = null) {
+export function calculateEightMinuteRule(timedCptMinutes, tieChoice = null) {
   const aggregated = new Map();
   const invalidEntries = [];
 
@@ -399,8 +401,11 @@ export function calculateEightMinuteRule(timedCptMinutes, tieChoiceCode = null) 
       allocations: [],
       hasTie: false,
       tiedCodes: [],
+      tieUnitsToAllocate: 0,
       tieResolvedByClinician: false,
+      tieNeedsConfirmation: false,
       resolvedTieCode: null,
+      resolvedTieCodes: [],
       overflow: false,
       invalidEntries,
       formulaExplanation: 'No timed CPT minutes documented.',
@@ -415,8 +420,11 @@ export function calculateEightMinuteRule(timedCptMinutes, tieChoiceCode = null) 
       allocations: [],
       hasTie: false,
       tiedCodes: [],
+      tieUnitsToAllocate: 0,
       tieResolvedByClinician: false,
+      tieNeedsConfirmation: false,
       resolvedTieCode: null,
+      resolvedTieCodes: [],
       overflow: true,
       invalidEntries,
       formulaExplanation: `Total timed minutes (${totalMinutes}) exceeds the 1440-minute daily maximum; unit calculation halted for billing review.`,
@@ -443,8 +451,11 @@ export function calculateEightMinuteRule(timedCptMinutes, tieChoiceCode = null) 
       allocations,
       hasTie: false,
       tiedCodes: [],
+      tieUnitsToAllocate: 0,
       tieResolvedByClinician: false,
+      tieNeedsConfirmation: false,
       resolvedTieCode: null,
+      resolvedTieCodes: [],
       overflow: false,
       invalidEntries,
       formulaExplanation: `Total timed minutes (${totalMinutes}) is below the 8-minute threshold; floor((${totalMinutes} + 7) / 15) = 0 billable units.`,
@@ -480,8 +491,11 @@ export function calculateEightMinuteRule(timedCptMinutes, tieChoiceCode = null) 
 
   let hasTie = false;
   let tiedCodes = [];
+  let tieUnitsToAllocate = 0;
   let tieResolvedByClinician = false;
+  let tieNeedsConfirmation = false;
   let resolvedTieCode = null;
+  let resolvedTieCodes = [];
 
   if (remainingUnits > 0 && sorted.length >= remainingUnits) {
     const cutoff = sorted[remainingUnits - 1].remainder;
@@ -490,22 +504,39 @@ export function calculateEightMinuteRule(timedCptMinutes, tieChoiceCode = null) 
       const atCutoff = sorted.filter((e) => e.remainder === cutoff);
       if (strictlyAbove + atCutoff.length > remainingUnits) {
         hasTie = true;
+        tieUnitsToAllocate = remainingUnits - strictlyAbove;
         tiedCodes = atCutoff.map((e) => e.code).sort();
         const tiedSet = new Set(tiedCodes);
         for (const item of working) {
           if (tiedSet.has(item.code)) item.isTied = true;
         }
 
-        const choice = typeof tieChoiceCode === 'string' ? tieChoiceCode.trim() : '';
-        if (choice && tiedCodes.includes(choice)) {
-          tieResolvedByClinician = true;
-          resolvedTieCode = choice;
-          // Prioritize clinician-selected code strictly within the tied-at-cutoff tier
+        const rawChoices = Array.isArray(tieChoice)
+          ? tieChoice
+          : typeof tieChoice === 'string' && tieChoice.trim()
+            ? [tieChoice]
+            : [];
+        const chosenDedup = [];
+        for (const raw of rawChoices) {
+          const code = typeof raw === 'string' ? raw.trim() : '';
+          if (code && tiedSet.has(code) && !chosenDedup.includes(code)) {
+            chosenDedup.push(code);
+          }
+        }
+        resolvedTieCodes = chosenDedup.slice(0, tieUnitsToAllocate);
+        resolvedTieCode = resolvedTieCodes[0] || null;
+        tieResolvedByClinician = resolvedTieCodes.length >= tieUnitsToAllocate;
+        tieNeedsConfirmation = !tieResolvedByClinician;
+
+        if (resolvedTieCodes.length > 0) {
+          const choiceOrder = new Map(resolvedTieCodes.map((c, idx) => [c, idx]));
+          // Prioritize clinician-selected code(s) strictly within the tied-at-cutoff tier
           sorted.sort((a, b) => {
             if (b.remainder !== a.remainder) return b.remainder - a.remainder;
             if (a.remainder === cutoff && b.remainder === cutoff) {
-              if (a.code === choice) return -1;
-              if (b.code === choice) return 1;
+              const aOrder = choiceOrder.has(a.code) ? choiceOrder.get(a.code) : Number.POSITIVE_INFINITY;
+              const bOrder = choiceOrder.has(b.code) ? choiceOrder.get(b.code) : Number.POSITIVE_INFINITY;
+              if (aOrder !== bOrder) return aOrder - bOrder;
             }
             if (b.minutes !== a.minutes) return b.minutes - a.minutes;
             return a.code.localeCompare(b.code);
@@ -533,10 +564,18 @@ export function calculateEightMinuteRule(timedCptMinutes, tieChoiceCode = null) 
     ? tieResolvedByClinician
       ? ` REMAINDER TIE among ${tiedCodes.join(
           ', '
-        )} (equal remainder minutes) resolved by clinician in favor of ${resolvedTieCode} for remaining unit(s).`
-      : ` REMAINDER TIE detected among ${tiedCodes.join(
+        )} (equal remainder minutes) resolved by clinician in favor of ${resolvedTieCodes.join(
           ', '
-        )} (equal remainder minutes); provisional allocation for remaining unit(s) assigned deterministically — clinician must confirm.`
+        )} for ${tieUnitsToAllocate} remaining unit(s).`
+      : resolvedTieCodes.length > 0
+        ? ` REMAINDER TIE detected among ${tiedCodes.join(
+            ', '
+          )} (equal remainder minutes; ${resolvedTieCodes.length}/${tieUnitsToAllocate} code(s) selected: ${resolvedTieCodes.join(
+            ', '
+          )}); clinician must select ${tieUnitsToAllocate} tied code(s) to confirm.`
+        : ` REMAINDER TIE detected among ${tiedCodes.join(
+            ', '
+          )} (equal remainder minutes; ${tieUnitsToAllocate} remaining unit(s) to assign); provisional allocation assigned deterministically — clinician must confirm.`
     : '';
 
   return {
@@ -546,8 +585,11 @@ export function calculateEightMinuteRule(timedCptMinutes, tieChoiceCode = null) 
     allocations: sorted,
     hasTie,
     tiedCodes,
+    tieUnitsToAllocate,
     tieResolvedByClinician,
+    tieNeedsConfirmation,
     resolvedTieCode,
+    resolvedTieCodes,
     overflow: false,
     invalidEntries,
     formulaExplanation: `floor((${totalMinutes} + 7) / 15) = ${totalUnits} total billable unit(s); base sum = ${sumBase}, remaining unit(s) = ${remainingUnits}. [${breakdown}].${tieNote}`,
@@ -737,6 +779,461 @@ function verifyCptEntryGrounded(item, normNote) {
   return false;
 }
 
+function minutesAppearInText(minutes, text) {
+  if (numberAppearsInText(minutes, text, { allowUnsignedDash: true })) return true;
+  if (typeof minutes !== 'number' || !Number.isInteger(minutes) || minutes < 0) return false;
+  const norm = normalizeForMatch(text);
+  const absStr = escapeRegex(String(minutes));
+  const unitSlashMinRe = new RegExp(
+    `(?:^|[^\\d])\\d+\\s*(?:u|units?)\\s*\\/\\s*${absStr}\\s*(?:min|mins|minutes?)\\b`,
+    'i'
+  );
+  return unitSlashMinRe.test(norm);
+}
+
+function verifyHhGCodeEntryGrounded(item, normNote) {
+  if (typeof item === 'string') {
+    const code = item.trim().toUpperCase();
+    if (!HH_G_CODE_SET.has(code)) return false;
+    const codeRe = new RegExp(`\\b${escapeRegex(code.toLowerCase())}\\b`);
+    return codeRe.test(normNote);
+  }
+  const code = String(item?.code ?? '').trim().toUpperCase();
+  if (!HH_G_CODE_SET.has(code)) return false;
+
+  const hasMinutes = item?.minutes !== undefined && item?.minutes !== null;
+  const minutes = item?.minutes;
+  if (
+    hasMinutes &&
+    (typeof minutes !== 'number' || !Number.isInteger(minutes) || minutes < 0 || minutes > 240)
+  ) {
+    return false;
+  }
+
+  const rawQuote = typeof item?.source_quote === 'string' ? item.source_quote : '';
+  const normQuote = normalizeForMatch(rawQuote);
+  const codeRe = new RegExp(`\\b${escapeRegex(code.toLowerCase())}\\b`);
+
+  if (normQuote) {
+    const qIdx = findGroundedQuoteIndex(normQuote, normNote);
+    if (qIdx === -1) return false;
+    if (hasMinutes && !minutesAppearInText(minutes, normQuote)) {
+      return false;
+    }
+    if (codeRe.test(normQuote)) {
+      return true;
+    }
+    const winStart = Math.max(0, qIdx - 48);
+    const winEnd = Math.min(normNote.length, qIdx + normQuote.length + 48);
+    const localWindow = normNote.slice(winStart, winEnd);
+    return codeRe.test(localWindow);
+  }
+
+  if (!hasMinutes) {
+    return codeRe.test(normNote);
+  }
+
+  const segments = normNote.split(/[;\n.]/);
+  for (const seg of segments) {
+    if (!codeRe.test(seg)) continue;
+    if (minutesAppearInText(minutes, seg)) {
+      const codeMatch = codeRe.exec(seg);
+      if (codeMatch) {
+        const winStart = Math.max(0, codeMatch.index - 42);
+        const winEnd = Math.min(seg.length, codeMatch.index + codeMatch[0].length + 42);
+        const local = seg.slice(winStart, winEnd);
+        if (minutesAppearInText(minutes, local)) return true;
+      }
+    }
+  }
+  return false;
+}
+
+const DEFERRED_ROM_QUOTE_RE =
+  /\b(?:defer(?:red|ring)?|(?:could\s+|was\s+|were\s+|is\s+|are\s+|will\s+)?not\s+(?:be\s+)?(?:measured|assessed|tested|stated|documented|recorded|obtained|performed|checked|evaluated|taken)|(?:did|could)\s+not\s+(?:measure|assess|test|obtain|perform|check|evaluate|take)|(?:didn'?t|couldn'?t)\s+(?:measure|assess|test|obtain|perform|check|evaluate|take)|no\s+(?:formal\s+)?(?:[a-z]+[ \t]+){0,2}(?:rom|arom|prom|aarom|goniometr\w*|degrees?\s+measured)|no\s+goniomet\w*|(?:unable|not\s+able)\s+to\s+(?:be\s+)?(?:measure[d]?|assess(?:ed)?|obtain(?:ed)?|test(?:ed)?|evaluat(?:e|ed))|unobtainable|omitt(?:ed|ing)|skipped|pending|unstated|tbd|n\/a|visual\s+check\s+only|(?:rom|goniometr\w*)\s+(?:was\s+)?held\b)\b/i;
+
+const GOAL_OR_PLAN_ROM_QUOTE_RE =
+  /\b(?:goal|target|stg|ltg|progressing\s+(?:steadily\s+)?toward|working\s+toward|aim(?:ing)?\s+for|prior\s+visit|at\s+(?:ie|initial\s+eval)|baseline)\b/i;
+
+function isGenuineDeferredRomEntry(entry) {
+  if (!entry || entry.degrees !== null || entry.grounded === false) return false;
+  const normQ = normalizeForMatch(entry.source_quote || '');
+  if (!normQ) {
+    return !GOAL_OR_PLAN_ROM_QUOTE_RE.test(String(entry.joint || ''));
+  }
+  if (DEFERRED_ROM_QUOTE_RE.test(normQ)) return true;
+  if (GOAL_OR_PLAN_ROM_QUOTE_RE.test(normQ) || /\b\d{1,3}\s*(?:°|deg(?:rees?)?)\b/i.test(normQ)) {
+    return false;
+  }
+  return entry.method === 'deferred';
+}
+
+const NON_ACTUAL_ROM_RECOVERY_RE =
+  /\b(?:goal|target|stg|ltg|progressing\s+(?:steadily\s+)?toward|working\s+toward|aim(?:ing)?\s+for|toward|prior\s+visit|at\s+(?:ie|initial\s+eval(?:uation)?)|baseline|pre-?op|avoid|limit(?:ed|ing)?|restrict(?:ed|ing)?|precaution|do\s+not\s+exceed|maintain|keep|no\s+more\s+than|at\s+least|up\s+to|max(?:imum)?|min(?:imum)?|vs\.?|versus|compared\s+to|from|unable\s+to\s+(?:reach|achieve)|not\s+(?:reaching|achieving)|lacks?|lag|deficit|missing|short\s+of)\b|[<>≤≥]/i;
+
+const NON_ROM_DEGREE_CONTEXT_RE =
+  /\b(?:temp(?:erature)?|fever|afebrile|febrile|celsius|fahrenheit|hob|head\s+of\s+bed|bed\s+elevat\w*|table\s+tilt|tilt\s+table|incline|decline|ramp|slope|brace\s+lock\w*|locked\s+at)\b|\d\s*(?:°|deg(?:rees?|s)?)\s*[fc]\b/i;
+
+const NON_ACTUAL_ROM_CLAUSE_RE =
+  /\b(?:precaution|do\s+not\s+exceed|must\s+not\s+exceed|avoid|restrict(?:ed|ing)?|limit(?:ed|ing)?\s+to|no\s+more\s+than|max(?:imum)?\s+(?:allowed|permitted|hip|knee|shoulder|ankle|flex(?:ion)?|ext(?:ension)?)|min(?:imum)?\s+(?:required|target))\b|[<>≤≥]/i;
+
+const NON_ACTUAL_ROM_LOCAL_BEFORE_RE =
+  /\b(?:lacks?|lag|deficit|missing|short\s+of|reduce|reducing|max(?:imum)?|min(?:imum)?|up\s+to|at\s+least|toward|vs\.?|versus|compared\s+to|from|past|beyond|under|below|above|exceed(?:ing)?|stretch\s+to|protocol|goal|target|keep|maintain)\b/i;
+
+const NON_ACTUAL_ROM_LOCAL_AFTER_RE =
+  /\b(?:lacks?|lag|deficit|short\s+of|goal|target|precaution|max(?:imum)?|min(?:imum)?|limit)\b/i;
+
+function recoverSingleSignedRomDegrees(entry, normQuote, rawQuote, clauses) {
+  if (!entry || entry.degrees !== null || entry.method === 'deferred' || !normQuote) return null;
+  if (
+    DEFERRED_ROM_QUOTE_RE.test(normQuote) ||
+    GOAL_OR_PLAN_ROM_QUOTE_RE.test(normQuote) ||
+    GOAL_OR_PLAN_ROM_QUOTE_RE.test(String(entry.joint || '')) ||
+    NON_ACTUAL_ROM_RECOVERY_RE.test(normQuote) ||
+    NON_ROM_DEGREE_CONTEXT_RE.test(normQuote)
+  ) {
+    return null;
+  }
+  if (/(?:\d\s*(?:-|to|\/)\s*[+-]?\d)/i.test(normQuote)) return null;
+
+  const allNumbers = normQuote.match(/[+-]?\d+(?:\.\d+)?/g) || [];
+  if (allNumbers.length !== 1) return null;
+
+  const degMatches = [
+    ...normQuote.matchAll(
+      /(?:^|[^\d.:/])([+-]?\d{1,3}(?:\.\d+)?)\s*(?:°|deg(?:rees?|s)?\b)(?!\s*[fc]\b)/gi
+    ),
+  ];
+  if (degMatches.length !== 1) return null;
+
+  const parsed = Number(degMatches[0][1]);
+  if (!Number.isFinite(parsed) || parsed < -45 || parsed > 200) return null;
+
+  const hasClauses = Array.isArray(clauses) && clauses.length > 0;
+  let hasEligibleClause = false;
+  if (hasClauses) {
+    const rawTrim = String(rawQuote ?? '').trim();
+    const rawLower = rawTrim.toLowerCase();
+    const startsWord = /[a-z0-9]/.test(normQuote[0]);
+    const endsWord = /[a-z0-9]/.test(normQuote[normQuote.length - 1]);
+    const quoteStartsSigned = /^[+-]/.test(normQuote);
+
+    for (const c of clauses) {
+      if (!c) continue;
+      const rawClause = String(c.text ?? '');
+      const normClause = normalizeForMatch(rawClause);
+      if (!normClause.includes(normQuote)) continue;
+      if (
+        c.section === 'pmh' ||
+        c.section === 'plan' ||
+        c.temporality !== 'current' ||
+        c.experiencer !== 'patient_involved' ||
+        c.isConditionalEducation ||
+        DEFERRED_ROM_QUOTE_RE.test(rawClause) ||
+        GOAL_OR_PLAN_ROM_QUOTE_RE.test(rawClause) ||
+        NON_ROM_DEGREE_CONTEXT_RE.test(rawClause) ||
+        NON_ACTUAL_ROM_CLAUSE_RE.test(rawClause)
+      ) {
+        continue;
+      }
+
+      let searchFrom = 0;
+      while (searchFrom <= normClause.length - normQuote.length) {
+        const normIdx = normClause.indexOf(normQuote, searchFrom);
+        if (normIdx === -1) break;
+        searchFrom = normIdx + 1;
+
+        const normEnd = normIdx + normQuote.length;
+        const prevCh = normIdx > 0 ? normClause[normIdx - 1] : '';
+        const nextCh = normEnd < normClause.length ? normClause[normEnd] : '';
+        if (startsWord && prevCh && /[a-z0-9]/.test(prevCh)) continue;
+        if (endsWord && nextCh && /[a-z0-9]/.test(nextCh)) continue;
+
+        // Reject truncated halves of numeric ranges (e.g. "-40 deg" or "110 deg" inside "0-40 deg" / "0 deg to 110 deg")
+        // and reject unsigned quotes matching inside a unary-minus measurement (e.g. "5 deg" inside "-5 deg")
+        if (quoteStartsSigned && prevCh && /\d/.test(prevCh)) continue;
+        const immediateBefore = normClause.slice(Math.max(0, normIdx - 16), normIdx);
+        const immediateAfter = normClause.slice(normEnd, Math.min(normClause.length, normEnd + 10));
+        if (/^\d/.test(normQuote) && (prevCh === '-' || /(?:^|\bext(?:ension)?\s*|\bminus\s*|[(:=,;]\s*)-\s+$/.test(immediateBefore))) {
+          continue;
+        }
+        if (/\d\s*(?:°|deg(?:rees?|s)?)?\s*(?:-|to|\/)\s*$/i.test(immediateBefore)) continue;
+        if (/^\s*(?:-|to|\/)\s*[+-]?\d/i.test(immediateAfter)) continue;
+        if (/^\s*[fc]\b/i.test(immediateAfter)) continue;
+
+        // Check local directional window around the matched quote for lag/deficit/goal/limit/comparison phrasing
+        const rawLocalBefore = normClause.slice(Math.max(0, normIdx - 32), normIdx);
+        const lastBeforeBreak = Math.max(rawLocalBefore.lastIndexOf(','), rawLocalBefore.lastIndexOf(';'));
+        const localBefore = lastBeforeBreak !== -1 ? rawLocalBefore.slice(lastBeforeBreak + 1) : rawLocalBefore;
+        const rawLocalAfter = normClause.slice(normEnd, Math.min(normClause.length, normEnd + 28));
+        const afterBreakIdx = rawLocalAfter.search(/[,;(]/);
+        const localAfter = afterBreakIdx !== -1 ? rawLocalAfter.slice(0, afterBreakIdx) : rawLocalAfter;
+        if (
+          NON_ACTUAL_ROM_LOCAL_BEFORE_RE.test(localBefore) ||
+          NON_ACTUAL_ROM_LOCAL_AFTER_RE.test(localAfter)
+        ) {
+          continue;
+        }
+
+        const rawIdx = rawLower ? rawClause.toLowerCase().indexOf(rawLower) : -1;
+        const checkText = rawIdx !== -1 ? rawClause : normClause;
+        const spanOffset = rawIdx !== -1 ? rawIdx : normIdx;
+        const spanLen = rawIdx !== -1 ? rawTrim.length : normQuote.length;
+        if (!isSpanNegatedInClause(checkText, spanOffset, spanLen)) {
+          hasEligibleClause = true;
+          break;
+        }
+      }
+      if (hasEligibleClause) break;
+    }
+  }
+  if (hasClauses && !hasEligibleClause) return null;
+
+  return parsed === 0 ? 0 : parsed;
+}
+
+const HB_C1_DEVICE_RE =
+  /\b(?:assistive\s+device|front[\s-]?wheeled\s+(?:rolling\s+)?walker|rolling\s+walker|wheeled\s+walker|\bfww\b|\brw\b|single[\s-]?point\s+cane|quad\s+cane|\bspc\b|walker|cane|wheelchair|\bwc\b|crutches|two[\s-]?person\s+assist|physical\s+assist(?:ance)?|stand[\s-]?by\s+assist|\bsba\b|contact\s+guard\s+assist|\bcga\b|\bmin(?:imal)?\s*a(?:ssist)?\b|\bmod(?:erate)?\s*a(?:ssist)?\b|\bmax(?:imal)?\s*a(?:ssist)?\b|assist(?:ance)?\s+of\s+(?:caregiver|spouse|wife|husband|daughter|son|family|another)|requires?\s+(?:assistance|assist)\s+(?:of\s+another\s+)?to\s+leave|needs?\s+(?:help|assistance)\s+to\s+exit|special\s+transportation)\b/i;
+
+const HB_C1_MEDICAL_CONTRA_RE =
+  /\b(?:medically?\s+contraindicated(?:\s+to\s+leave)?|medical\s+contraindication(?:\s+to\s+leaving)?|severe\s+neutropenia|neutropeni[ac]|immunocompromised|strict\s+(?:isolation|quarantine|post[\s-]?op\s+bedrest|bedrest|nwb\s+confinement)|dementia\s+(?:with\s+)?(?:wandering|elopement)|(?:wandering|elopement)\s+risk|psychiatric\s+(?:safety\s+risk|refusal\s+to\s+leave)|unsafe\s+to\s+leave\s+(?:(?:the\s+)?(?:home|house)\s+)?unattended|confined\s+by\s+medical\s+order)\b/i;
+
+const HB_C2_RE =
+  /\b(?:considerable\s+and\s+taxing(?:\s+effort)?|taxing\s+effort|normal\s+inability\s+to\s+leave(?:\s+(?:the\s+)?(?:home|house))?|normally\s+unable\s+to\s+leave|unable\s+to\s+leave\s+(?:the\s+)?(?:home|house)(?:\s+without)?|rarely\s+leaves\s+(?:the\s+)?(?:home|house)|infrequent(?:ly)?\s+leaves\s+(?:the\s+)?(?:home|house)|only\s+leaves?\s+(?:the\s+)?(?:home|house)\s+for\s+(?:medical|doctor|md|dialysis|healthcare)|leaves?\s+(?:the\s+)?(?:home|house)\s+(?:only\s+)?for\s+(?:medical|doctor|md|dialysis|healthcare)|(?:very\s+)?(?:exhausting|difficult|hard|taxing)\s+to\s+leave\s+(?:the\s+)?(?:home|house)|leaving\s+(?:the\s+)?(?:home|house)\s+(?:is|requires|takes)\s+(?:a\s+)?(?:very\s+)?(?:exhausting|difficult|hard|taxing|considerable\s+effort)|medical\s+appointments?\s+only|absences?\s+from\s+(?:the\s+)?(?:home|house)\s+(?:are\s+)?infrequent)\b/i;
+
+const HB_TAXING_TERM_PAT =
+  '(?:considerable(?:\\s*(?:and|or|\\/)\\s*taxing)?\\s+effort|considerable\\s*\\/\\s*taxing|taxing(?:\\s+effort)?)';
+
+const HB_NO_TAXING_CONTRA_RE = new RegExp(
+  `\\b(?:(?:does|did)\\s+not\\s+require\\s+(?:a\\s+)?(?:considerable\\s*(?:and|or|\\/)\\s*)?taxing\\s+effort|denies?\\s+(?:any\\s+)?${HB_TAXING_TERM_PAT}|leaves?\\s+(?:the\\s+)?(?:home|house)\\s+(?:easily|freely|regularly|daily|frequently|without\\s+(?:difficulty|taxing\\s+effort|assistance)))\\b`,
+  'i'
+);
+
+const HB_NEG_TO_TAXING_RE = new RegExp(
+  `\\b(no|not|without|w\\/o|denies|denied)\\b([^.\\n;]{0,60}?)\\b${HB_TAXING_TERM_PAT}\\b`,
+  'gi'
+);
+
+const HB_BETWEEN_CAUSAL_OR_PIVOT_RE =
+  /\b(?:due\s+to|because|secondary\s+to|given|since|with|from|except|but|however|although|though|yet|whereas|as\s+(?:leaving|exiting|it)|(?:improvement|relief|reduction|changes?)\s+(?:in|of|with))\b/i;
+
+const HB_COMMA_LIST_COORD_RE = /^\s*(?:or|nor|\/)\s*(?:(?:any|a|the|significant|much)\s+)?$/i;
+
+const HB_DOUBLE_NEG_TAXING_RE = new RegExp(
+  `\\b(?:(?:unable\\s+to|cannot|can'?t|not\\s+able\\s+to|(?:does|did)\\s+not|doesn'?t|didn'?t)\\s+(?:(?:safely|independently|physically)\\s+)?(?:leave|exit)|(?:never|rarely)\\s+(?:leaves?|exits?))\\s+(?:(?:the\\s+)?(?:home|house)\\s+)?without\\b[^.\\n;]{0,60}\\b${HB_TAXING_TERM_PAT}\\b`,
+  'gi'
+);
+
+const HB_DOUBLE_NEG_TAXING_SINGLE_RE = new RegExp(HB_DOUBLE_NEG_TAXING_RE.source, 'i');
+
+function matchesDoubleNegTaxingC2(text, checkText = null, baseOffset = 0) {
+  const s = String(text ?? '');
+  const dm = s.match(HB_DOUBLE_NEG_TAXING_SINGLE_RE);
+  if (!dm) return false;
+  const full = checkText !== null ? String(checkText) : s;
+  return !isSpanNegatedInClause(full, baseOffset + dm.index, dm[0].length);
+}
+
+function matchesNoTaxingContradiction(text) {
+  const s = String(text ?? '');
+  if (!s) return false;
+  const stripped = s.replace(HB_DOUBLE_NEG_TAXING_RE, '');
+  if (HB_NO_TAXING_CONTRA_RE.test(stripped)) return true;
+
+  HB_NEG_TO_TAXING_RE.lastIndex = 0;
+  let m;
+  while ((m = HB_NEG_TO_TAXING_RE.exec(stripped)) !== null) {
+    const negWord = (m[1] || '').toLowerCase();
+    const between = m[2] || '';
+    if (
+      (negWord === 'not' && /^\s*only\s*$/i.test(between)) ||
+      HB_BETWEEN_CAUSAL_OR_PIVOT_RE.test(between)
+    ) {
+      HB_NEG_TO_TAXING_RE.lastIndex = m.index + m[1].length;
+      continue;
+    }
+    if (between.includes(',')) {
+      const afterLastComma = between.slice(between.lastIndexOf(',') + 1);
+      if (!HB_COMMA_LIST_COORD_RE.test(afterLastComma)) {
+        HB_NEG_TO_TAXING_RE.lastIndex = m.index + m[1].length;
+        continue;
+      }
+    }
+    return true;
+  }
+  return false;
+}
+
+const HB_INDEP_DRIVING_CONTRA_RE =
+  /\b(?:drives?\s+(?:self|himself|herself|themselves|independently|daily|regularly|weekly|around\s+town|\d+\s+miles?|to\s+(?:the\s+)?(?:walmart|costco|target|grocery|store|salon|gym|mall|lunch|dinner|restaurant|friends?|errands?|work|golf))|drove\s+(?:self|himself|herself|themselves|independently|\d+\s+miles?|to\s+(?:the\s+)?(?:walmart|costco|target|grocery|store|salon|gym|mall|lunch|dinner|restaurant|friends?|errands?|work|golf))|independent(?:ly)?\s+driving)\b/i;
+
+const HB_CAREGIVER_DRIVEN_RE =
+  /\b(?:driven\s+by|taken\s+by|transported\s+by|with\s+(?:caregiver|spouse|wife|husband|daughter|son|family|neighbor|friend|aide)\s+driving|(?:caregiver|spouse|wife|husband|daughter|son|family|neighbor|friend|aide)\s+(?:drove|drives|driving))\b/i;
+
+const HB_REGULAR_OUTING_CONTRA_RE =
+  /\b(?:walks?\s+(?:\d+(?:\.\d+)?\s*(?:miles?|mi\b)|over\s+a\s+mile|a\s+mile)\s+(?:daily|every\s+day|regularly|without\s+(?:an?\s+)?assistive\s+device)|takes?\s+(?:the\s+)?(?:city\s+)?bus\s+(?:downtown|regularly|daily|independently)|shops?\s+at\s+(?:costco|walmart|target|the\s+grocery|grocery\s+store|the\s+mall)\s+(?:independently|regularly|weekly|without)|(?:grocery\s+(?:store|shopping)|shopping\s+(?:mall|trip)|errands?)\s+(?:independently|twice\s+(?:a|this)\s+week|weekly|regularly|without\s+assistance)|(?:attends?|goes?\s+to)\s+(?:the\s+)?(?:gym|yoga|pilates|fitness\s+class|golf(?:ing)?)(?:\s+(?:regularly|weekly|\d+x|daily|independently))?|(?:regularly|frequently|independently)\s+(?:plays?\s+golf|golfing|attends?\s+gym|dines?\s+out|travels?|runs?\s+errands?)|gym\s+membership|traveling\s+independently|left\s+(?:the\s+)?(?:home|house)\s+without\s+assistance)\b/i;
+
+const HB_SALON_FREQUENT_INDEP_RE =
+  /\b(?:hair\s+salon|beauty\s+(?:salon|shop)|barber(?:\s+shop)?|restaurant)\b/i;
+
+const HB_PERMITTED_OUTING_RE =
+  /\b(?:church|synagogue|mosque|temple|religious\s+service|adult\s+day\s+care|wedding|funeral|graduation|family\s+reunion|dialysis|chemotherapy|radiation|wound\s+clinic|doctor'?s?\s+office|medical\s+(?:appointment|care|treatment))\b/i;
+
+const HB_ASSISTED_OR_INFREQUENT_RE =
+  /\b(?:occasional(?:ly)?|infrequent(?:ly)?|brief(?:ly)?|one[\s-]?time|rare(?:ly)?|accompanied|driven\s+by|taken\s+by|transported\s+by|wheelchair|walker|with\s+(?:spouse|wife|husband|daughter|son|family|caregiver|assist)|taxing\s+effort)\b/i;
+
+const HB_WITHOUT_DEVICE_PREFIX_RE =
+  /\b(?:without|w\/o|no|independent(?:ly)?\s+(?:of|without)|does\s+not\s+(?:use|require|need))\s+(?:an?\s+)?$/i;
+
+function findEnclosingHomeboundClause(span, clauses) {
+  const normSpan = normalizeForMatch(span);
+  if (!normSpan || !Array.isArray(clauses)) return null;
+  for (const c of clauses) {
+    if (!c) continue;
+    const rawClause = String(c.text ?? '');
+    const normClause = normalizeForMatch(rawClause);
+    const normIdx = normClause.indexOf(normSpan);
+    if (normIdx === -1) continue;
+    const rawIdx = rawClause.toLowerCase().indexOf(span.trim().toLowerCase());
+    return {
+      clause: c,
+      clauseText: rawIdx !== -1 ? rawClause : normClause,
+      spanOffset: rawIdx !== -1 ? rawIdx : normIdx,
+    };
+  }
+  return null;
+}
+
+function resolveVerifiedHomebound(extraction, clauses, normNote, resolvedMode) {
+  if (resolvedMode !== MODES.HOME_HEALTH_OASIS) {
+    return { criteria_1_span: null, criteria_2_span: null, contradiction_span: null };
+  }
+  const hb = extraction?.homebound_evidence && typeof extraction.homebound_evidence === 'object'
+    ? extraction.homebound_evidence
+    : {};
+  const detHb = extractHomeboundEvidenceFromClauses(clauses);
+
+  const groundedSpanOrNull = (val) => {
+    if (typeof val !== 'string' || !val.trim()) return null;
+    return findGroundedQuoteIndex(normalizeForMatch(val), normNote) !== -1 ? val.trim() : null;
+  };
+
+  let extC1 = null;
+  const rawExtC1 = groundedSpanOrNull(hb.criteria_1_span);
+  if (rawExtC1) {
+    const enc = findEnclosingHomeboundClause(rawExtC1, clauses);
+    const c = enc?.clause || null;
+    const eligibleClause =
+      !c || (c.section !== 'pmh' && c.temporality !== 'historical' && c.temporality !== 'plan_or_goal' && !c.isConditionalEducation);
+    if (eligibleClause) {
+      const checkText = enc ? enc.clauseText : rawExtC1;
+      const baseOffset = enc ? enc.spanOffset : 0;
+      const m1a = rawExtC1.match(HB_C1_DEVICE_RE);
+      if (m1a) {
+        const matchIdx = baseOffset + m1a.index;
+        const before = checkText.slice(Math.max(0, matchIdx - 36), matchIdx);
+        if (
+          !isSpanNegatedInClause(checkText, matchIdx, m1a[0].length) &&
+          !HB_WITHOUT_DEVICE_PREFIX_RE.test(before)
+        ) {
+          extC1 = rawExtC1;
+        }
+      }
+      if (!extC1) {
+        const m1b = rawExtC1.match(HB_C1_MEDICAL_CONTRA_RE);
+        if (m1b) {
+          const matchIdx = baseOffset + m1b.index;
+          if (!isSpanNegatedInClause(checkText, matchIdx, m1b[0].length)) {
+            extC1 = rawExtC1;
+          }
+        }
+      }
+    }
+  }
+
+  let extC2 = null;
+  const rawExtC2 = groundedSpanOrNull(hb.criteria_2_span);
+  if (rawExtC2 && !/^\s*homebound\s+(?:status\s+)?confirmed\.?\s*$/i.test(rawExtC2)) {
+    const enc = findEnclosingHomeboundClause(rawExtC2, clauses);
+    const c = enc?.clause || null;
+    const eligibleClause =
+      !c || (c.section !== 'pmh' && c.temporality !== 'historical' && c.temporality !== 'plan_or_goal' && !c.isConditionalEducation);
+    const checkText = enc ? enc.clauseText : rawExtC2;
+    const baseOffset = enc ? enc.spanOffset : 0;
+    if (eligibleClause && !matchesNoTaxingContradiction(checkText) && !matchesNoTaxingContradiction(rawExtC2)) {
+      const m2 = rawExtC2.match(HB_C2_RE);
+      if (m2) {
+        const matchIdx = baseOffset + m2.index;
+        if (!isSpanNegatedInClause(checkText, matchIdx, m2[0].length)) {
+          extC2 = rawExtC2;
+        }
+      }
+      if (!extC2 && matchesDoubleNegTaxingC2(rawExtC2, checkText, baseOffset)) {
+        extC2 = rawExtC2;
+      }
+    }
+  }
+
+  let extContra = null;
+  const rawExtContra = groundedSpanOrNull(hb.contradiction_span);
+  if (rawExtContra) {
+    const enc = findEnclosingHomeboundClause(rawExtContra, clauses);
+    const c = enc?.clause || null;
+    const eligibleClause =
+      !c ||
+      (c.section !== 'pmh' &&
+        c.temporality !== 'historical' &&
+        c.temporality !== 'plan_or_goal' &&
+        c.experiencer !== 'caregiver' &&
+        !c.isConditionalEducation);
+    const checkText = enc ? enc.clauseText : rawExtContra;
+    const baseOffset = enc ? enc.spanOffset : 0;
+    if (eligibleClause) {
+      if (matchesNoTaxingContradiction(rawExtContra)) {
+        extContra = rawExtContra;
+      } else {
+        const dm = rawExtContra.match(HB_INDEP_DRIVING_CONTRA_RE);
+        if (
+          dm &&
+          !HB_CAREGIVER_DRIVEN_RE.test(checkText) &&
+          !isSpanNegatedInClause(checkText, baseOffset + dm.index, dm[0].length)
+        ) {
+          extContra = rawExtContra;
+        }
+        if (!extContra) {
+          const rm = rawExtContra.match(HB_REGULAR_OUTING_CONTRA_RE);
+          if (
+            rm &&
+            !HB_PERMITTED_OUTING_RE.test(checkText) &&
+            !isSpanNegatedInClause(checkText, baseOffset + rm.index, rm[0].length)
+          ) {
+            extContra = rawExtContra;
+          }
+        }
+        if (!extContra) {
+          const sm = rawExtContra.match(HB_SALON_FREQUENT_INDEP_RE);
+          if (
+            sm &&
+            !HB_PERMITTED_OUTING_RE.test(checkText) &&
+            !HB_ASSISTED_OR_INFREQUENT_RE.test(checkText) &&
+            !HB_CAREGIVER_DRIVEN_RE.test(checkText) &&
+            !isSpanNegatedInClause(checkText, baseOffset + sm.index, sm[0].length) &&
+            /\b(?:independently|without\s+assistance|twice|weekly|regularly|daily|drove|drives)\b/i.test(checkText)
+          ) {
+            extContra = rawExtContra;
+          }
+        }
+      }
+    }
+  }
+
+  return {
+    criteria_1_span: extC1 || detHb.criteria_1_span || null,
+    criteria_2_span: extC2 || detHb.criteria_2_span || null,
+    contradiction_span: detHb.contradiction_span || extContra || null,
+  };
+}
+
 const SPAN_OWN_AFFIRMED_DEFICIT_RE =
   /^\s*(?:(?:unable\s+to|cannot|can'?t|not\s+able\s+to)\s+(?:bear\s+weight|put\s+(?:any\s+)?weight\s+on|void|urinate|pee|pass\s+urine|empty\s+(?:his|her|their\s+)?bladder|control\s+(?:bowel|bladder|urine)|speak(?:\s+clearly)?|talk|swallow|breathe|catch\s+(?:his|her|their\s+)?breath|lie\s+flat|sleep\s+flat)|(?:doesn'?t|does\s+not|don'?t|do\s+not)\s+want\s+to\s+live)\b/i;
 
@@ -802,22 +1299,24 @@ export function verifyGrounding(
 
   // 1. Verify stated_rom (NO ±25-char digitless fallback; strict signed whole-token grounding!)
   const statedRom = Array.isArray(extraction?.stated_rom) ? extraction.stated_rom : [];
-  const verifiedRom = statedRom.map((entry) => {
+  const verifiedRom = [];
+  for (const entry of statedRom) {
     if (!entry || typeof entry !== 'object' || Array.isArray(entry)) {
       ungroundedQuotes.push('stated_rom: malformed entry');
-      return {
+      verifiedRom.push({
         joint: 'unknown',
         degrees: null,
         source_quote: '',
         grounded: false,
         displayValue: '[NOT STATED IN VISIT]',
-      };
+      });
+      continue;
     }
 
     const rawQuote = typeof entry.source_quote === 'string' ? entry.source_quote : '';
     const normQuote = normalizeForMatch(rawQuote);
 
-    // Degrees === null: verify any non-empty source_quote verbatim in note!
+    // Degrees === null: verify any non-empty source_quote verbatim in note, and only keep genuine deferred/unstated ROM
     if (entry.degrees === null) {
       if (normQuote) {
         const qIdx = findGroundedQuoteIndex(normQuote, normNote);
@@ -825,18 +1324,40 @@ export function verifyGrounding(
           ungroundedQuotes.push(
             `stated_rom (${entry.joint || 'joint'}): deferred quote "${rawQuote}" not found verbatim in redacted note`
           );
-          return {
+          verifiedRom.push({
             ...entry,
             displayValue: '[NOT STATED IN VISIT]',
             grounded: false,
-          };
+          });
+          continue;
         }
+        const recoveredDeg = recoverSingleSignedRomDegrees(entry, normQuote, rawQuote, clauses);
+        if (
+          recoveredDeg !== null &&
+          findGroundedQuoteIndex(normQuote, normNote, { expectedNum: recoveredDeg }) !== -1 &&
+          numberAppearsInText(recoveredDeg, normQuote)
+        ) {
+          verifiedRom.push({
+            ...entry,
+            degrees: recoveredDeg,
+            displayValue: `${recoveredDeg}°`,
+            grounded: true,
+          });
+          continue;
+        }
+        // Filter non-deferred goal/mention quotes (e.g., "115 deg knee flexion goal") so they never flip Tier 1 -> Tier 2
+        if (!isGenuineDeferredRomEntry({ ...entry, grounded: true })) {
+          continue;
+        }
+      } else if (!isGenuineDeferredRomEntry({ ...entry, grounded: true })) {
+        continue;
       }
-      return {
+      verifiedRom.push({
         ...entry,
         displayValue: '[NOT STATED IN VISIT]',
         grounded: true,
-      };
+      });
+      continue;
     }
 
     // Numeric degrees MUST have verbatim source_quote AND signed whole-token value inside source_quote
@@ -855,22 +1376,23 @@ export function verifyGrounding(
       numberAppearsInText(entry.degrees, normQuote, { allowFlexExtSlash: allowSlash });
 
     if (normQuote && quoteIdx !== -1 && numberGrounded) {
-      return {
+      verifiedRom.push({
         ...entry,
         displayValue: `${entry.degrees}°`,
         grounded: true,
-      };
+      });
+      continue;
     }
 
     ungroundedQuotes.push(
       `stated_rom (${entry.joint || 'joint'}): "${rawQuote || String(entry.degrees)}" not verified verbatim in redacted note`
     );
-    return {
+    verifiedRom.push({
       ...entry,
       displayValue: '[NOT STATED IN VISIT]',
       grounded: false,
-    };
-  });
+    });
+  }
 
   // 2. Verify timed_cpt_minutes[*] verbatim against redacted note (blocks hallucinated/upcoded billing!)
   const rawCpts = Array.isArray(extraction?.timed_cpt_minutes) ? extraction.timed_cpt_minutes : [];
@@ -888,6 +1410,45 @@ export function verifyGrounding(
       );
     }
     return { ...item, grounded };
+  });
+
+  // 2b. Verify home_health_g_codes[*] verbatim against redacted note (blocks fabricated HH billing!)
+  const rawHhGCodes = Array.isArray(extraction?.home_health_g_codes)
+    ? extraction.home_health_g_codes
+    : [];
+  const verifiedHhGCodes = rawHhGCodes.map((item) => {
+    if (typeof item === 'string') {
+      const code = item.trim().toUpperCase();
+      const grounded = verifyHhGCodeEntryGrounded(item, normNote);
+      if (!grounded && HH_G_CODE_SET.has(code)) {
+        ungroundedQuotes.push(
+          `home_health_g_codes (${code}): "${item}" not verified verbatim in redacted note`
+        );
+      }
+      return { code, minutes: null, source_quote: item.trim(), grounded };
+    }
+    if (!item || typeof item !== 'object' || Array.isArray(item)) {
+      ungroundedQuotes.push('home_health_g_codes: malformed entry');
+      return { code: '', minutes: null, source_quote: '', grounded: false };
+    }
+    const code = String(item.code ?? '').trim().toUpperCase();
+    const grounded = verifyHhGCodeEntryGrounded(item, normNote);
+    if (!grounded && HH_G_CODE_SET.has(code)) {
+      const minPart =
+        item.minutes !== undefined && item.minutes !== null ? `, ${item.minutes} min` : '';
+      ungroundedQuotes.push(
+        `home_health_g_codes (${code}${minPart}): "${
+          item.source_quote || `${code}${minPart}`
+        }" not verified verbatim in redacted note`
+      );
+    }
+    return {
+      ...item,
+      code,
+      minutes: item.minutes ?? null,
+      source_quote: typeof item.source_quote === 'string' ? item.source_quote : '',
+      grounded,
+    };
   });
 
   // 3. Verify verbatim spans (skilled cues, homebound evidence)
@@ -973,13 +1534,16 @@ export function verifyGrounding(
     }
   }
 
-  // 7. Capture Home Health OASIS M1860 / GG0170 documentation spans for FHIR Observation export
+  // 7. Capture Home Health OASIS M1860 / GG0170 documentation spans & grounded Homebound evidence
   const oasisObservations =
     resolvedMode === MODES.HOME_HEALTH_OASIS ? extractOasisObservations(clauses) : [];
+  const verifiedHomebound = resolveVerifiedHomebound(extraction, clauses, normNote, resolvedMode);
 
   return {
     verifiedRom,
     verifiedCptMinutes,
+    verifiedHhGCodes,
+    verifiedHomebound,
     verifiedRedFlagSpans,
     verifiedProposedInterventions,
     oasisObservations,
@@ -990,7 +1554,8 @@ export function verifyGrounding(
       ungroundedQuotes.length === 0 &&
       invalidCitedChunkIds.length === 0 &&
       verifiedRom.every((r) => r.grounded) &&
-      verifiedCptMinutes.every((c) => c.grounded),
+      verifiedCptMinutes.every((c) => c.grounded) &&
+      verifiedHhGCodes.every((g) => g.grounded),
   };
 }
 
@@ -1218,25 +1783,83 @@ function analyzeProgressReportCompleteness(cleanText, isPtaAuthored, hasSkilledJ
   };
 }
 
+const HH_REASSESS_PHRASE_RE =
+  /\b(?:30[\s-]?day\s+(?:(?:qualified\s+)?pt\s+)?(?:functional\s+)?re-?(?:assessment|evaluation)|qualified\s+pt\s+(?:30[\s-]?day\s+)?(?:functional\s+)?re-?(?:assessment|evaluation)|completed\s+(?:30[\s-]?day\s+)?(?:(?:qualified\s+)?pt\s+)?(?:functional\s+)?re-?(?:assessment|evaluation))\b/gi;
+
+const HH_REASSESS_BEFORE_CADENCE_RE =
+  /\b(?:day\s+\d+\s+(?:of|in)|days?\s+since|since|within|during|last|prior(?:\s+to)?|previous|before|until|next|upcoming|pending|overdue|missed|due(?:\s+for)?|need(?:s|ed|ing)?|requir(?:es?|ed|ing)|awaiting|recommend(?:s|ed|ing)?|schedul(?:e|ed|ing)|will\s+(?:complete|perform|conduct|do)|plan(?:s|ned|ning)?(?:\s*[:\-]|\s+to)?|to\s+(?:complete|perform|conduct)|no|not(?:\s+yet)?|never|without|w\/o|unable\s+to|cannot|can'?t|could\s+not|couldn'?t|did\s+not|didn'?t|hasn'?t|haven'?t|wasn'?t|weren'?t|isn'?t|failed\s+to)\b/i;
+
+const HH_REASSESS_AFTER_CADENCE_RE =
+  /^\s*[:\-—–(\s]*(?:period|window|cycle|interval|clock|countdown|schedule|tracking|tracker|count|day\s+\d+|\d+\s+days?|none|n\/a)\b|\b(?:pending|due|overdue|needed|required|missed|scheduled|deferred|skipped|incomplete|not\s+(?:yet\s+)?(?:completed|performed|done)|(?:to|will)\s+be\s+(?:completed|performed|conducted|done)|(?:at\s+)?next\s+(?:visit|week)|in\s+\d+\s+(?:days?|weeks?))\b/i;
+
+const HH_REASSESS_EXPLICIT_DONE_RE =
+  /^\s*[:\-—–(\s]*(?:(?:was|is|has\s+been)\s+)?(?:completed|performed|conducted|done)\b/i;
+
+const HH_REASSESS_STILL_UNCOMPLETED_RE =
+  /\b(?:re-?assessment|re-?evaluation)\b[^.\n;]{0,40}\b(?:still\s+pending|pending\s+completion|overdue|not\s+(?:yet\s+)?(?:completed|performed|done)|missed|deferred|incomplete)\b/i;
+
 function isCompleteHhPtReassessment(cleanText, isPtaAuthored) {
   if (isPtaAuthored) return false;
   const text = String(cleanText ?? '');
-  if (
-    /\b(?:re-?assessment|re-?evaluation)\b[^.\n]{0,40}\b(?:pending|due|overdue|needed|required|not\s+(?:yet\s+)?completed|missed)\b/i.test(
-      text
-    )
-  ) {
-    return false;
-  }
-  const hasReassessHeader =
-    /\b(?:30[\s-]?day\s+(?:pt\s+)?(?:functional\s+)?re-?(?:assessment|evaluation)|qualified\s+pt\s+(?:functional\s+)?re-?(?:assessment|evaluation)|completed\s+(?:30[\s-]?day\s+)?functional\s+re-?(?:assessment|evaluation))\b/i.test(
-      text
-    );
   const hasObjCompare =
     /\b(?:improved\s+from|compared\s+(?:to|with)\s+(?:soc|start\s+of\s+care|baseline|prior)|baseline|tug|berg|m1860|gg0170)\b/i.test(
       text
     );
-  return hasReassessHeader && hasObjCompare;
+  if (!hasObjCompare) return false;
+
+  let hasBareValidHeader = false;
+  let hasExplicitCompleted = false;
+  HH_REASSESS_PHRASE_RE.lastIndex = 0;
+  let m;
+  while ((m = HH_REASSESS_PHRASE_RE.exec(text)) !== null) {
+    const rawBefore = text.slice(Math.max(0, m.index - 60), m.index);
+    const dashBreak = rawBefore.lastIndexOf(' - ');
+    const singleCharBreak = Math.max(
+      rawBefore.lastIndexOf('.'),
+      rawBefore.lastIndexOf('\n'),
+      rawBefore.lastIndexOf(';'),
+      rawBefore.lastIndexOf('!'),
+      rawBefore.lastIndexOf('?'),
+      rawBefore.lastIndexOf(','),
+      rawBefore.lastIndexOf('—'),
+      rawBefore.lastIndexOf('–')
+    );
+    const before =
+      dashBreak !== -1 && dashBreak + 2 >= singleCharBreak
+        ? rawBefore.slice(dashBreak + 3)
+        : singleCharBreak !== -1
+          ? rawBefore.slice(singleCharBreak + 1)
+          : rawBefore;
+
+    const rawAfter = text.slice(m.index + m[0].length, m.index + m[0].length + 60);
+    const sentAfterBreak = rawAfter.search(/[.\n;!?]/);
+    const sentAfter = sentAfterBreak !== -1 ? rawAfter.slice(0, sentAfterBreak) : rawAfter;
+
+    if (HH_REASSESS_BEFORE_CADENCE_RE.test(before)) {
+      continue;
+    }
+
+    // If explicitly completed right at/after this mention, ignore trailing ", / — / ( next reassessment due ..."
+    const nextClauseIdx = sentAfter.search(/(?:[,—–(]|\s+-\s+)\s*\bnext\b/i);
+    const headAfter = nextClauseIdx !== -1 ? sentAfter.slice(0, nextClauseIdx) : sentAfter;
+    const isMatchExplicitDone =
+      /^completed\b/i.test(m[0]) || HH_REASSESS_EXPLICIT_DONE_RE.test(headAfter);
+    const afterToCheck = isMatchExplicitDone && nextClauseIdx !== -1 ? headAfter : sentAfter;
+
+    if (HH_REASSESS_AFTER_CADENCE_RE.test(afterToCheck)) {
+      continue;
+    }
+
+    if (isMatchExplicitDone) {
+      hasExplicitCompleted = true;
+      break;
+    }
+    hasBareValidHeader = true;
+  }
+
+  if (hasExplicitCompleted) return true;
+  if (!hasBareValidHeader) return false;
+  return !HH_REASSESS_STILL_UNCOMPLETED_RE.test(text);
 }
 
 function extractDocumentedAppointmentDuration(cleanText) {
@@ -1343,34 +1966,6 @@ export function extractHomeboundEvidenceFromClauses(clauses) {
   let criteria_2_span = null;
   let contradiction_span = null;
 
-  const c1DeviceRe =
-    /\b(?:assistive\s+device|front[\s-]?wheeled\s+(?:rolling\s+)?walker|rolling\s+walker|wheeled\s+walker|\bfww\b|\brw\b|single[\s-]?point\s+cane|quad\s+cane|\bspc\b|walker|cane|wheelchair|\bwc\b|crutches|two[\s-]?person\s+assist|physical\s+assist(?:ance)?|stand[\s-]?by\s+assist|\bsba\b|contact\s+guard\s+assist|\bcga\b|\bmin(?:imal)?\s*a(?:ssist)?\b|\bmod(?:erate)?\s*a(?:ssist)?\b|\bmax(?:imal)?\s*a(?:ssist)?\b|assist(?:ance)?\s+of\s+(?:caregiver|spouse|wife|husband|daughter|son|family|another)|requires?\s+(?:assistance|assist)\s+(?:of\s+another\s+)?to\s+leave|needs?\s+(?:help|assistance)\s+to\s+exit|special\s+transportation)\b/i;
-
-  const c1MedicalContraRe =
-    /\b(?:medically?\s+contraindicated(?:\s+to\s+leave)?|medical\s+contraindication(?:\s+to\s+leaving)?|severe\s+neutropenia|neutropeni[ac]|immunocompromised|strict\s+(?:isolation|quarantine|post[\s-]?op\s+bedrest|bedrest|nwb\s+confinement)|dementia\s+(?:with\s+)?(?:wandering|elopement)|(?:wandering|elopement)\s+risk|psychiatric\s+(?:safety\s+risk|refusal\s+to\s+leave)|unsafe\s+to\s+leave\s+(?:(?:the\s+)?(?:home|house)\s+)?unattended|confined\s+by\s+medical\s+order)\b/i;
-
-  const c2Re =
-    /\b(?:considerable\s+and\s+taxing(?:\s+effort)?|taxing\s+effort|normal\s+inability\s+to\s+leave(?:\s+(?:the\s+)?(?:home|house))?|normally\s+unable\s+to\s+leave|unable\s+to\s+leave\s+(?:the\s+)?(?:home|house)(?:\s+without)?|rarely\s+leaves\s+(?:the\s+)?(?:home|house)|infrequent(?:ly)?\s+leaves\s+(?:the\s+)?(?:home|house)|only\s+leaves?\s+(?:the\s+)?(?:home|house)\s+for\s+(?:medical|doctor|md|dialysis|healthcare)|leaves?\s+(?:the\s+)?(?:home|house)\s+(?:only\s+)?for\s+(?:medical|doctor|md|dialysis|healthcare)|(?:very\s+)?(?:exhausting|difficult|hard|taxing)\s+to\s+leave\s+(?:the\s+)?(?:home|house)|leaving\s+(?:the\s+)?(?:home|house)\s+(?:is|requires|takes)\s+(?:a\s+)?(?:very\s+)?(?:exhausting|difficult|hard|taxing|considerable\s+effort)|medical\s+appointments?\s+only|absences?\s+from\s+(?:the\s+)?(?:home|house)\s+(?:are\s+)?infrequent)\b/i;
-
-  const noTaxingContraRe =
-    /\b(?:no\s+taxing\s+effort|(?:does|did)\s+not\s+require\s+(?:a\s+)?(?:considerable\s+and\s+)?taxing\s+effort|without\s+(?:any\s+)?taxing\s+effort|leaves?\s+(?:the\s+)?(?:home|house)\s+(?:easily|freely|regularly|daily|frequently|without\s+(?:difficulty|taxing\s+effort|assistance)))\b/i;
-
-  const indepDrivingContraRe =
-    /\b(?:drives?\s+(?:self|himself|herself|themselves|independently|daily|regularly|weekly|around\s+town|\d+\s+miles?|to\s+(?:the\s+)?(?:walmart|costco|target|grocery|store|salon|gym|mall|lunch|dinner|restaurant|friends?|errands?|work|golf))|drove\s+(?:self|himself|herself|themselves|independently|\d+\s+miles?|to\s+(?:the\s+)?(?:walmart|costco|target|grocery|store|salon|gym|mall|lunch|dinner|restaurant|friends?|errands?|work|golf))|independent(?:ly)?\s+driving)\b/i;
-
-  const caregiverDrivenRe =
-    /\b(?:driven\s+by|taken\s+by|transported\s+by|with\s+(?:caregiver|spouse|wife|husband|daughter|son|family|neighbor|friend|aide)\s+driving|(?:caregiver|spouse|wife|husband|daughter|son|family|neighbor|friend|aide)\s+(?:drove|drives|driving))\b/i;
-
-  const regularOutingContraRe =
-    /\b(?:walks?\s+(?:\d+(?:\.\d+)?\s*(?:miles?|mi\b)|over\s+a\s+mile|a\s+mile)\s+(?:daily|every\s+day|regularly|without\s+(?:an?\s+)?assistive\s+device)|takes?\s+(?:the\s+)?(?:city\s+)?bus\s+(?:downtown|regularly|daily|independently)|shops?\s+at\s+(?:costco|walmart|target|the\s+grocery|grocery\s+store|the\s+mall)\s+(?:independently|regularly|weekly|without)|(?:grocery\s+(?:store|shopping)|shopping\s+(?:mall|trip)|errands?)\s+(?:independently|twice\s+(?:a|this)\s+week|weekly|regularly|without\s+assistance)|(?:attends?|goes?\s+to)\s+(?:the\s+)?(?:gym|yoga|pilates|fitness\s+class|golf(?:ing)?)(?:\s+(?:regularly|weekly|\d+x|daily|independently))?|(?:regularly|frequently|independently)\s+(?:plays?\s+golf|golfing|attends?\s+gym|dines?\s+out|travels?|runs?\s+errands?)|gym\s+membership|traveling\s+independently|left\s+(?:the\s+)?(?:home|house)\s+without\s+assistance)\b/i;
-
-  const salonFrequentIndepRe =
-    /\b(?:hair\s+salon|beauty\s+(?:salon|shop)|barber(?:\s+shop)?|restaurant)\b/i;
-  const permittedOutingRe =
-    /\b(?:church|synagogue|mosque|temple|religious\s+service|adult\s+day\s+care|wedding|funeral|graduation|family\s+reunion|dialysis|chemotherapy|radiation|wound\s+clinic|doctor'?s?\s+office|medical\s+(?:appointment|care|treatment))\b/i;
-  const assistedOrInfrequentRe =
-    /\b(?:occasional(?:ly)?|infrequent(?:ly)?|brief(?:ly)?|one[\s-]?time|rare(?:ly)?|accompanied|driven\s+by|taken\s+by|transported\s+by|wheelchair|walker|with\s+(?:spouse|wife|husband|daughter|son|family|caregiver|assist)|taxing\s+effort)\b/i;
-
   const list = Array.isArray(clauses) ? clauses : [];
   for (const c of list) {
     if (!c || c.section === 'pmh' || c.temporality === 'historical' || c.isConditionalEducation) continue;
@@ -1379,7 +1974,7 @@ export function extractHomeboundEvidenceFromClauses(clauses) {
 
     // 1. Explicit negated-taxing-effort contradiction first (evaluated even when polarity === 'negated')
     if (!contradiction_span && c.temporality !== 'plan_or_goal' && c.experiencer !== 'caregiver') {
-      if (noTaxingContraRe.test(text)) {
+      if (matchesNoTaxingContradiction(text)) {
         contradiction_span = text;
         continue;
       }
@@ -1391,27 +1986,27 @@ export function extractHomeboundEvidenceFromClauses(clauses) {
       c.temporality !== 'plan_or_goal' &&
       c.experiencer !== 'caregiver'
     ) {
-      const dm = text.match(indepDrivingContraRe);
+      const dm = text.match(HB_INDEP_DRIVING_CONTRA_RE);
       if (
         dm &&
-        !caregiverDrivenRe.test(text) &&
+        !HB_CAREGIVER_DRIVEN_RE.test(text) &&
         !isSpanNegatedInClause(text, dm.index, dm[0].length)
       ) {
         contradiction_span = text;
         continue;
       }
-      const rm = text.match(regularOutingContraRe);
-      if (rm && !isSpanNegatedInClause(text, rm.index, rm[0].length) && !permittedOutingRe.test(text)) {
+      const rm = text.match(HB_REGULAR_OUTING_CONTRA_RE);
+      if (rm && !isSpanNegatedInClause(text, rm.index, rm[0].length) && !HB_PERMITTED_OUTING_RE.test(text)) {
         contradiction_span = text;
         continue;
       }
-      const sm = text.match(salonFrequentIndepRe);
+      const sm = text.match(HB_SALON_FREQUENT_INDEP_RE);
       if (
         sm &&
         !isSpanNegatedInClause(text, sm.index, sm[0].length) &&
-        !permittedOutingRe.test(text) &&
-        !assistedOrInfrequentRe.test(text) &&
-        !caregiverDrivenRe.test(text) &&
+        !HB_PERMITTED_OUTING_RE.test(text) &&
+        !HB_ASSISTED_OR_INFREQUENT_RE.test(text) &&
+        !HB_CAREGIVER_DRIVEN_RE.test(text) &&
         /\b(?:independently|without\s+assistance|twice|weekly|regularly|daily|drove|drives)\b/i.test(text)
       ) {
         contradiction_span = text;
@@ -1423,19 +2018,15 @@ export function extractHomeboundEvidenceFromClauses(clauses) {
 
     // 3. Criterion 1 (Path A device/assist or Path B medical contraindication)
     if (!criteria_1_span) {
-      const m1a = text.match(c1DeviceRe);
+      const m1a = text.match(HB_C1_DEVICE_RE);
       if (m1a && !isSpanNegatedInClause(text, m1a.index, m1a[0].length)) {
         const before = text.slice(Math.max(0, m1a.index - 36), m1a.index);
-        const isWithoutDevice =
-          /\b(?:without|w\/o|no|independent(?:ly)?\s+(?:of|without)|does\s+not\s+(?:use|require|need))\s+(?:an?\s+)?$/i.test(
-            before
-          );
-        if (!isWithoutDevice) {
+        if (!HB_WITHOUT_DEVICE_PREFIX_RE.test(before)) {
           criteria_1_span = text;
         }
       }
       if (!criteria_1_span) {
-        const m1b = text.match(c1MedicalContraRe);
+        const m1b = text.match(HB_C1_MEDICAL_CONTRA_RE);
         if (m1b && !isSpanNegatedInClause(text, m1b.index, m1b[0].length)) {
           criteria_1_span = text;
         }
@@ -1443,9 +2034,11 @@ export function extractHomeboundEvidenceFromClauses(clauses) {
     }
 
     // 4. Criterion 2 (span-negated check; rejects bare conclusionary "homebound status confirmed" & exercise "short duration")
-    if (!criteria_2_span && !noTaxingContraRe.test(text)) {
-      const m2 = text.match(c2Re);
+    if (!criteria_2_span && !matchesNoTaxingContradiction(text)) {
+      const m2 = text.match(HB_C2_RE);
       if (m2 && !isSpanNegatedInClause(text, m2.index, m2[0].length)) {
+        criteria_2_span = text;
+      } else if (matchesDoubleNegTaxingC2(text)) {
         criteria_2_span = text;
       }
     }
@@ -1641,7 +2234,7 @@ export function runClinicalRules({
       tier: TIERS.TIER_2_CONFIRM_REQUIRED,
       category: 'compliance',
       title: `Specialty Protocol Scope Notice (${label})`,
-      detail: `ClinicalGuard v2's deterministic ruleset targets Outpatient Orthopedic PT (Part B) and Home Health PT (Part A). Universal vital-sign and clinical red-flag screening still ran, but ${label} specialty protocols require independent clinician verification.`,
+      detail: `ClinicalGuard's deterministic ruleset targets Outpatient Orthopedic PT (Part B) and Home Health PT (Part A). Universal vital-sign and clinical red-flag screening still ran, but ${label} specialty protocols require independent clinician verification.`,
       citationIds: [],
       sourceSpan: rag.specialtyOutOfScope,
     });
@@ -1796,25 +2389,40 @@ export function runClinicalRules({
   // 10. Outpatient Billing Integrity (mode === 'outpatient_ortho')
   // --------------------------------------------------------------------------
   if (mode === MODES.OUTPATIENT_ORTHO) {
-    // 10a. CPT_REMAINDER_TIE (Tier 2) — with interactive tie-resolution status
+    // 10a. CPT_REMAINDER_TIE (Tier 2) — with interactive single/multi-unit tie-resolution status
     if (billing?.hasTie) {
       const tiedCodes = Array.isArray(billing.tiedCodes) ? billing.tiedCodes : [];
       const tiedList = tiedCodes.join(', ');
-      const resolved = Boolean(billing.tieResolvedByClinician && billing.resolvedTieCode);
+      const tieUnitsToAllocate =
+        typeof billing.tieUnitsToAllocate === 'number' && billing.tieUnitsToAllocate > 0
+          ? billing.tieUnitsToAllocate
+          : 1;
+      const resolvedTieCodes = Array.isArray(billing.resolvedTieCodes)
+        ? billing.resolvedTieCodes
+        : billing.resolvedTieCode
+          ? [billing.resolvedTieCode]
+          : [];
+      const resolved = Boolean(
+        billing.tieResolvedByClinician && resolvedTieCodes.length >= tieUnitsToAllocate
+      );
+      const selectedList = resolvedTieCodes.join(', ');
       findings.push({
         id: 'CPT_REMAINDER_TIE',
         tier: TIERS.TIER_2_CONFIRM_REQUIRED,
         category: 'billing',
         title: resolved
-          ? `8-Minute Rule Remainder Tie Resolved (${billing.resolvedTieCode})`
+          ? `8-Minute Rule Remainder Tie Resolved (${selectedList})`
           : '8-Minute Rule Remainder Unit Tie',
         detail: resolved
-          ? `Equal remainder minutes between ${tiedList}. Clinician selected ${billing.resolvedTieCode} to receive the tied remaining unit(s) (total: ${billing.totalUnits} billable unit(s)). Audit transparency preserved.`
-          : `Equal remainder minutes between ${tiedList}. Provisional allocation preserves total units (${billing.totalUnits}), but clinician must confirm which timed CPT code(s) receive the remaining unit(s).`,
+          ? `Equal remainder minutes between ${tiedList}. Clinician selected ${selectedList} to receive the ${tieUnitsToAllocate} tied remaining unit(s) (total: ${billing.totalUnits} billable unit(s)). Audit transparency preserved.`
+          : `Equal remainder minutes between ${tiedList}. Provisional allocation preserves total units (${billing.totalUnits}), but clinician must confirm which ${tieUnitsToAllocate} timed CPT code(s) receive the remaining unit(s).`,
         citationIds: ['CMS-8MIN-5-20'],
         sourceSpan: billing.formulaExplanation || tiedList,
         tieResolvedByClinician: resolved,
-        resolvedTieCode: billing.resolvedTieCode || null,
+        tieNeedsConfirmation: !resolved,
+        tieUnitsToAllocate,
+        resolvedTieCode: billing.resolvedTieCode || resolvedTieCodes[0] || null,
+        resolvedTieCodes,
         tiedCodes,
       });
     }
@@ -1849,7 +2457,7 @@ export function runClinicalRules({
         tier: TIERS.TIER_3_HARD_BLOCK,
         category: 'billing',
         title: 'CPT Daily MUE / Timed Duration Limit Exceeded',
-        detail: `Billing integrity block under CMS MUE / 8-Minute Rule standards: ${mueViolations.join(
+        detail: `Billing integrity block under CMS Practitioner Services MUE (MAI 3 date-of-service edits, clinically appealable with documentation) / 8-Minute Rule standards: ${mueViolations.join(
           '; '
         )}. Verify direct one-on-one time before submitting charges.`,
         citationIds: ['CMS-8MIN-5-20'],
@@ -1955,6 +2563,30 @@ export function runClinicalRules({
         sourceSpan: null,
       });
     }
+
+    // 10e. BELOW_8MIN_THRESHOLD (Tier 2) — documented timed CPT minutes > 0 yield 0 billable units (<8 min)
+    if (
+      !isAbstaining &&
+      !hasSchemaError &&
+      !rag?.specialtyOutOfScope &&
+      !isHeldOrSafetyOnlyVisit &&
+      !billing?.overflow &&
+      billing?.totalMinutes > 0 &&
+      billing?.totalUnits === 0
+    ) {
+      const codeList = allocations.map((a) => `${a.code} (${a.minutes} min)`).join(', ');
+      findings.push({
+        id: 'BELOW_8MIN_THRESHOLD',
+        tier: TIERS.TIER_2_CONFIRM_REQUIRED,
+        category: 'billing',
+        title: 'Timed CPT Minutes Below 8-Minute Billing Threshold (0 Units)',
+        detail: `Total direct one-on-one timed therapy (${billing.totalMinutes} min${
+          codeList ? `: ${codeList}` : ''
+        }) is below the 8-minute Medicare threshold under CMS Pub. 100-04 Ch. 5 §20.2, yielding 0 billable timed CPT units. Confirm intentional non-billable sub-8-minute documentation or verify whether additional timed minutes were omitted.`,
+        citationIds: ['CMS-8MIN-5-20'],
+        sourceSpan: codeList || `${billing.totalMinutes} min`,
+      });
+    }
   }
 
   // --------------------------------------------------------------------------
@@ -1966,6 +2598,12 @@ export function runClinicalRules({
     ? grounding.verifiedCptMinutes
     : []
   ).filter((c) => c && c.grounded === false && TIMED_CPT_SET.has(String(c.code ?? '').trim()));
+  const ungroundedHhGCodes = (Array.isArray(grounding?.verifiedHhGCodes)
+    ? grounding.verifiedHhGCodes
+    : []
+  ).filter(
+    (g) => g && g.grounded === false && HH_G_CODE_SET.has(String(g.code ?? '').trim().toUpperCase())
+  );
   const ungroundedQuotes = Array.isArray(grounding?.ungroundedQuotes)
     ? grounding.ungroundedQuotes
     : [];
@@ -1976,6 +2614,7 @@ export function runClinicalRules({
   if (
     ungroundedRoms.length > 0 ||
     ungroundedCpts.length > 0 ||
+    ungroundedHhGCodes.length > 0 ||
     ungroundedQuotes.length > 0 ||
     invalidCited.length > 0
   ) {
@@ -1984,6 +2623,11 @@ export function runClinicalRules({
     else if (ungroundedRoms.length > 0) parts.push(`${ungroundedRoms.length} unverified ROM entry(s)`);
     if (ungroundedCpts.length > 0) {
       parts.push(`${ungroundedCpts.length} unverified CPT minute entry(s) excluded from billing`);
+    }
+    if (ungroundedHhGCodes.length > 0) {
+      parts.push(
+        `${ungroundedHhGCodes.length} unverified Home Health G-code entry(s) excluded from billing`
+      );
     }
     if (invalidCited.length > 0) parts.push(`invalid citation ID(s): ${invalidCited.join(', ')}`);
 
@@ -1994,16 +2638,14 @@ export function runClinicalRules({
       title: 'Ungrounded Clinical Data Blocked',
       detail: `Detected fabricated, negated, or unverified output (${parts.join(
         '; '
-      )}). Unverified ROM values were downgraded to [NOT STATED IN VISIT] and unverified CPT entries were excluded from billing/FHIR.`,
+      )}). Unverified ROM values were downgraded to [NOT STATED IN VISIT] and unverified billing entries were excluded from billing/FHIR.`,
       citationIds: [],
       sourceSpan: ungroundedQuotes[0] || invalidCited.join(', ') || null,
     });
   }
 
-  // Only emit UNSTATED_ROM_PLACEHOLDER when degrees === null AND grounded !== false
-  const unstatedRoms = verifiedRom.filter(
-    (r) => r && r.degrees === null && r.grounded !== false
-  );
+  // Only emit UNSTATED_ROM_PLACEHOLDER when degrees === null, grounded !== false, and genuinely deferred/unstated
+  const unstatedRoms = verifiedRom.filter((r) => isGenuineDeferredRomEntry(r));
   if (unstatedRoms.length > 0) {
     const joints = unstatedRoms.map((r) => r.joint).join(', ');
     findings.push({
@@ -2067,31 +2709,14 @@ export function runClinicalRules({
   // 13. HH_NON_HOMEBOUND (Tier 3, cites ['CMS-HH-7-30']) — NEVER suppressed behind !isAbstaining!
   // --------------------------------------------------------------------------
   if (mode === MODES.HOME_HEALTH_OASIS && hasNonEmptyNote) {
-    const hb = extraction?.homebound_evidence || {};
-    const detHb = extractHomeboundEvidenceFromClauses(clauses);
-    const normNote = normalizeForMatch(redactedText);
+    const resolvedHb =
+      grounding?.verifiedHomebound && typeof grounding.verifiedHomebound === 'object'
+        ? grounding.verifiedHomebound
+        : resolveVerifiedHomebound(extraction, clauses, normalizeForMatch(redactedText), mode);
 
-    const groundedSpanOrNull = (val) => {
-      if (typeof val !== 'string' || !val.trim()) return null;
-      return findGroundedQuoteIndex(normalizeForMatch(val), normNote) !== -1 ? val.trim() : null;
-    };
-
-    // Guard LLM homebound spans so negated "does not require taxing effort" never satisfies C2
-    const extC1 = groundedSpanOrNull(hb.criteria_1_span);
-    const rawExtC2 = groundedSpanOrNull(hb.criteria_2_span);
-    const extC2 =
-      rawExtC2 &&
-      !/\b(?:does\s+not|doesn't|no)\s+(?:require\s+(?:a\s+)?)?(?:considerable\s+and\s+)?taxing\s+effort\b/i.test(
-        rawExtC2
-      ) &&
-      !/^\s*homebound\s+(?:status\s+)?confirmed\.?\s*$/i.test(rawExtC2)
-        ? rawExtC2
-        : null;
-    const extContra = groundedSpanOrNull(hb.contradiction_span);
-
-    const effectiveContra = detHb.contradiction_span || extContra;
-    const effectiveC1 = extC1 || detHb.criteria_1_span;
-    const effectiveC2 = extC2 || detHb.criteria_2_span;
+    const effectiveContra = resolvedHb.contradiction_span;
+    const effectiveC1 = resolvedHb.criteria_1_span;
+    const effectiveC2 = resolvedHb.criteria_2_span;
 
     if (effectiveContra) {
       findings.push({
@@ -2200,38 +2825,23 @@ function safeNarrativeText(text) {
   return scanAndRedactPhi(raw).redactedText;
 }
 
-/**
- * Maps common orthopedic ROM joints to side-aware verified loinc.org codes (NEVER SNOMED 103282003).
- * Omits coding where no exact atomic LOINC code exists (e.g., bilateral ROM or ankle dorsiflexion).
- */
-function lookupVerifiedRomLoinc(jointText, sideHint = null) {
-  const s = String(jointText ?? '').toLowerCase();
+const PASSIVE_OR_ASSISTED_ROM_RE =
+  /\b(?:passive(?:ly)?|p[\s.-]?rom|p\.r\.o\.m\.?|a[\s/-]?a[\s-]?rom|active[\s/-]*assisted|assisted[\s-]+(?:rom|arom|flex(?:ion)?|ext(?:ension)?|abd(?:uction)?|add(?:uction)?|rot(?:ation)?|knee|hip|shoulder|ankle|elbow|wrist))\b/i;
+
+function extractSideTokenFromText(str) {
+  const s = String(str ?? '').toLowerCase().replace(/\b\d+(?:\.\d+)?\s*l\b/g, ' ');
   const hasBilateral = /\b(?:bilateral|b\/l|ble|bue)\b/.test(s);
-  const hasRight = /\b(?:right|r)\b/.test(s);
-  const hasLeft = /\b(?:left|l)\b/.test(s);
+  const hasRight = /\b(?:right|rt|r)\b/.test(s);
+  const hasLeft = /\b(?:left|lt|l)\b/.test(s);
+  if (hasBilateral || (hasRight && hasLeft)) return 'bilateral';
+  if (hasRight) return 'R';
+  if (hasLeft) return 'L';
+  return null;
+}
 
-  const normHint = String(sideHint ?? '').trim().toLowerCase();
-  const normalizedSideHint =
-    normHint === 'r' || normHint === 'right'
-      ? 'R'
-      : normHint === 'l' || normHint === 'left'
-        ? 'L'
-        : normHint === 'bilateral' || normHint === 'b/l'
-          ? 'bilateral'
-          : null;
-
-  let side = null;
-  if (hasBilateral || (hasRight && hasLeft)) {
-    side = 'bilateral';
-  } else if (hasRight) {
-    side = 'R';
-  } else if (hasLeft) {
-    side = 'L';
-  } else if (normalizedSideHint) {
-    side = normalizedSideHint;
-  }
-
-  if (side === 'bilateral') return null;
+function matchRomLoincInText(text, side) {
+  const s = String(text ?? '').toLowerCase();
+  if (!s) return null;
 
   if (/\bknee\b/.test(s) && /\bflex(?:ion)?\b/.test(s) && !/\bext(?:ension)?\b/.test(s)) {
     if (side === 'R') {
@@ -2294,6 +2904,47 @@ function lookupVerifiedRomLoinc(jointText, sideHint = null) {
 }
 
 /**
+ * Maps common orthopedic active ROM joints to side-aware verified loinc.org codes (NEVER SNOMED 103282003).
+ * Falls back to `sourceQuote` when `jointText` alone is too generic, and omits Active ROM LOINC coding
+ * for passive/assisted ROM (PROM/AAROM), bilateral ROM, or unmapped joints (e.g., ankle dorsiflexion).
+ */
+function lookupVerifiedRomLoinc(jointText, sideHint = null, sourceQuote = '') {
+  const jointStr = String(jointText ?? '');
+  const quoteStr = String(sourceQuote ?? '');
+  if (PASSIVE_OR_ASSISTED_ROM_RE.test(jointStr) || PASSIVE_OR_ASSISTED_ROM_RE.test(quoteStr)) {
+    return null;
+  }
+
+  const normHint = String(sideHint ?? '').trim().toLowerCase();
+  const normalizedSideHint =
+    normHint === 'r' || normHint === 'right' || normHint === 'rt'
+      ? 'R'
+      : normHint === 'l' || normHint === 'left' || normHint === 'lt'
+        ? 'L'
+        : normHint === 'bilateral' ||
+            normHint === 'b/l' ||
+            normHint === 'ble' ||
+            normHint === 'bue' ||
+            normHint === 'both'
+          ? 'bilateral'
+          : null;
+
+  const jointSide = extractSideTokenFromText(jointStr);
+  const quoteSide = extractSideTokenFromText(quoteStr);
+  if (jointSide === 'bilateral' || normalizedSideHint === 'bilateral' || quoteSide === 'bilateral') {
+    return null;
+  }
+
+  const side = jointSide || normalizedSideHint || quoteSide;
+
+  return (
+    matchRomLoincInText(jointStr, side) ||
+    matchRomLoincInText(quoteStr, side) ||
+    matchRomLoincInText(`${jointStr} ${quoteStr}`, side)
+  );
+}
+
+/**
  * Builds a strict HL7 FHIR R4 (4.0.1) + US Core collection Bundle with lowercase RFC 4122
  * `urn:uuid:` fullUrls, Patient, CarePlan, Observations (LOINC ROM + Homebound + OASIS),
  * mode-appropriate Procedures (Outpatient CPT or Home Health HCPCS G-codes), and DetectedIssues.
@@ -2305,6 +2956,7 @@ export function buildFhirR4Bundle({
   hhBilling = { applicable: false, totalUnits: 0, allocations: [] },
   findings = [],
   grounding = { verifiedRom: [], oasisObservations: [] },
+  rag = null,
   pocContext = {},
   signoffMeta = null,
 } = {}) {
@@ -2316,6 +2968,48 @@ export function buildFhirR4Bundle({
   const hasHardBlock = (Array.isArray(findings) ? findings : []).some(
     (f) => f && f.tier === TIERS.TIER_3_HARD_BLOCK
   );
+  const hasAbstention =
+    rag?.abstained === true ||
+    extraction?.abstain === true ||
+    (Array.isArray(findings) && findings.some((f) => f && f.id === 'RAG_ABSTAIN'));
+  const normOosSpan = normalizeForMatch(
+    rag?.matchedOutOfScopeSpan ||
+      (Array.isArray(findings)
+        ? findings.find((f) => f && f.id === 'RAG_ABSTAIN')?.sourceSpan
+        : '') ||
+      ''
+  );
+  const ABSTAINED_OOS_INTERVENTION_RE =
+    /\b(?:prp|platelet[\s-]rich|stem[\s-]cell|intra[\s-]articular|dosing\s+protocol|prescrib\w*|prescription|oxycodone|opioid|narcotic|cortisone|steroid\s+injection|corticosteroid|mri\s+order|order\s+mri|ct\s+order|x[\s-]?ray\s+order|surgical\s+clearance|driving\s+clearance|fmla|disability\s+certification|cbd\s+oil|cannabis|ketogenic|chiropractic)\b/i;
+  const oosSpanTokens = normOosSpan ? new Set(extractContentTokens(normOosSpan)) : new Set();
+  const isAbstainedOosIntervention = (desc) => {
+    if (!hasAbstention) return false;
+    if (isOutOfScopePrimaryRequest(desc) || ABSTAINED_OOS_INTERVENTION_RE.test(String(desc ?? ''))) {
+      return true;
+    }
+    const normDesc = normalizeForMatch(desc);
+    if (
+      normOosSpan &&
+      normOosSpan.length >= 6 &&
+      normOosSpan !== 'insufficient_guideline_support'
+    ) {
+      if (normDesc.includes(normOosSpan) || normOosSpan.includes(normDesc)) {
+        return true;
+      }
+      if (oosSpanTokens.size > 0) {
+        const descTokens = [...new Set(extractContentTokens(normDesc))];
+        if (descTokens.length >= 2) {
+          const shared = descTokens.filter((t) => oosSpanTokens.has(t)).length;
+          if (shared >= 2 && shared / descTokens.length >= 0.5) {
+            return true;
+          }
+        }
+      }
+    }
+    return false;
+  };
+  const observationStatus =
+    !hasHardBlock && signoffMeta?.action === 'approve' ? 'final' : 'preliminary';
   const entry = [];
 
   // 0. Synthetic Patient entry using exact urn:uuid fullUrl for internal Bundle resolution
@@ -2329,14 +3023,15 @@ export function buildFhirR4Bundle({
     },
   });
 
-  // Grounded interventions for CarePlan.activity (fallback to mode-appropriate valid procedures)
-  const interventions =
-    Array.isArray(grounding?.verifiedProposedInterventions) &&
-    grounding.verifiedProposedInterventions.length > 0
-      ? grounding.verifiedProposedInterventions
-      : Array.isArray(extraction?.proposed_interventions)
-        ? extraction.proposed_interventions.filter((s) => typeof s === 'string' && s.trim())
-        : [];
+  // Grounded interventions for CarePlan.activity (NEVER fall back to raw extraction when grounding ran!)
+  const rawInterventions = Array.isArray(grounding?.verifiedProposedInterventions)
+    ? grounding.verifiedProposedInterventions.filter((s) => typeof s === 'string' && s.trim())
+    : Array.isArray(extraction?.proposed_interventions)
+      ? extraction.proposed_interventions.filter((s) => typeof s === 'string' && s.trim())
+      : [];
+  const interventions = hasAbstention
+    ? rawInterventions.filter((desc) => !isAbstainedOosIntervention(desc))
+    : rawInterventions;
 
   const validOutpatientAllocs = (Array.isArray(billing?.allocations) ? billing.allocations : []).filter(
     (a) => a && TIMED_CPT_SET.has(a.code) && Number.isInteger(a.units) && a.units > 0
@@ -2349,14 +3044,14 @@ export function buildFhirR4Bundle({
   if (interventions.length > 0) {
     activities = interventions.map((desc) => ({
       detail: {
-        status: hasHardBlock ? 'on-hold' : 'scheduled',
+        status: hasHardBlock || hasAbstention ? 'on-hold' : 'scheduled',
         description: safeNarrativeText(desc),
       },
     }));
   } else if (mode === MODES.HOME_HEALTH_OASIS && validHhAllocs.length > 0) {
     activities = validHhAllocs.map((alloc) => ({
       detail: {
-        status: hasHardBlock ? 'on-hold' : 'completed',
+        status: hasHardBlock || hasAbstention ? 'on-hold' : 'completed',
         description: safeNarrativeText(
           `${alloc.code} ${alloc.description} (${alloc.minutes} min, ${alloc.units} unit(s), Rev Code 0421)`
         ),
@@ -2365,7 +3060,7 @@ export function buildFhirR4Bundle({
   } else if (mode === MODES.OUTPATIENT_ORTHO && validOutpatientAllocs.length > 0) {
     activities = validOutpatientAllocs.map((alloc) => ({
       detail: {
-        status: hasHardBlock ? 'on-hold' : 'completed',
+        status: hasHardBlock || hasAbstention ? 'on-hold' : 'completed',
         description: safeNarrativeText(
           `${alloc.code} ${alloc.description} (${alloc.minutes} min, ${alloc.units} unit(s))`
         ),
@@ -2432,11 +3127,18 @@ export function buildFhirR4Bundle({
   romList.forEach((rom, idx) => {
     if (!rom || !rom.grounded || typeof rom.degrees !== 'number') return;
     const jointLabel = safeNarrativeText(rom.joint || 'Joint ROM');
-    const loinc = lookupVerifiedRomLoinc(jointLabel, rom.side);
+    const romSideHint =
+      (rom.side && String(rom.side).trim()) ||
+      (extraction?.extracted_side === 'bilateral' &&
+      !extractSideTokenFromText(jointLabel) &&
+      !extractSideTokenFromText(rom.source_quote)
+        ? 'bilateral'
+        : null);
+    const loinc = lookupVerifiedRomLoinc(jointLabel, romSideHint, rom.source_quote);
     const obsResource = {
       resourceType: 'Observation',
       id: sanitizeFhirId(`obs-rom-${idx + 1}`, `obs-rom-${idx + 1}`),
-      status: 'preliminary',
+      status: observationStatus,
       category: [
         {
           coding: [
@@ -2472,7 +3174,10 @@ export function buildFhirR4Bundle({
 
   // 2b. Home Health Homebound & OASIS M1860/GG0170 Observations
   if (mode === MODES.HOME_HEALTH_OASIS) {
-    const hb = extraction?.homebound_evidence || {};
+    const hb =
+      grounding?.verifiedHomebound && typeof grounding.verifiedHomebound === 'object'
+        ? grounding.verifiedHomebound
+        : { criteria_1_span: null, criteria_2_span: null, contradiction_span: null };
     let hbStatusText = 'Incomplete Homebound Criteria';
     if (hb.contradiction_span) {
       hbStatusText = `Contradicted — Non-Homebound (${hb.contradiction_span})`;
@@ -2484,7 +3189,7 @@ export function buildFhirR4Bundle({
       resource: {
         resourceType: 'Observation',
         id: 'obs-homebound-status',
-        status: 'preliminary',
+        status: observationStatus,
         category: [
           {
             coding: [
@@ -2516,7 +3221,7 @@ export function buildFhirR4Bundle({
             `obs-oasis-${item.code.toLowerCase()}-${idx + 1}`,
             `obs-oasis-${idx + 1}`
           ),
-          status: 'preliminary',
+          status: observationStatus,
           category: [
             {
               coding: [
@@ -2538,14 +3243,20 @@ export function buildFhirR4Bundle({
   }
 
   // 3. Procedures (Outpatient grounded CPT units > 0 ONLY; Home Health HCPCS G-codes ONLY)
+  const procedureStatus = hasHardBlock ? 'on-hold' : 'completed';
   if (mode === MODES.OUTPATIENT_ORTHO) {
     validOutpatientAllocs.forEach((alloc, idx) => {
+      const tieConfirmedForCode =
+        billing?.tieResolvedByClinician &&
+        (Array.isArray(billing?.resolvedTieCodes)
+          ? billing.resolvedTieCodes.includes(alloc.code)
+          : billing?.resolvedTieCode === alloc.code);
       entry.push({
         fullUrl: deterministicUuidV4(`clinicalguard:proc:cpt:${alloc.code}:${idx + 1}`),
         resource: {
           resourceType: 'Procedure',
           id: sanitizeFhirId(`proc-${alloc.code}-${idx + 1}`, `proc-${idx + 1}`),
-          status: 'completed',
+          status: procedureStatus,
           code: {
             coding: [
               {
@@ -2565,8 +3276,10 @@ export function buildFhirR4Bundle({
                   alloc.remainderUnitAwarded ? ', +1 remainder unit' : ''
                 }${
                   alloc.isTied
-                    ? billing?.tieResolvedByClinician && billing?.resolvedTieCode === alloc.code
-                      ? ', TIED — confirmed by clinician'
+                    ? billing?.tieResolvedByClinician
+                      ? tieConfirmedForCode
+                        ? ', TIED — confirmed by clinician'
+                        : ', TIED — resolved by clinician (base unit only)'
                       : ', TIED — confirm'
                     : ''
                 }).`
@@ -2583,7 +3296,7 @@ export function buildFhirR4Bundle({
         resource: {
           resourceType: 'Procedure',
           id: sanitizeFhirId(`proc-${alloc.code.toLowerCase()}-${idx + 1}`, `proc-hh-${idx + 1}`),
-          status: 'completed',
+          status: procedureStatus,
           code: {
             coding: [
               {

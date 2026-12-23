@@ -879,6 +879,14 @@
   text-decoration: underline;
 }
 
+#resetSampleBtn {
+  display: inline-flex;
+  align-items: center;
+  min-height: 28px;
+  padding: 4px 6px;
+  border-radius: 6px;
+}
+
 /* ==================== Right: Verdict & Sign-Off Card ==================== */
 .verdict-card {
   padding: 16px 18px;
@@ -1335,7 +1343,7 @@
   transition: border-color 0.14s ease, background 0.14s ease;
 }
 
-.tie-radio-opt:hover {
+.tie-radio-opt:not(.is-disabled):hover {
   border-color: var(--teal);
 }
 
@@ -1345,10 +1353,20 @@
   color: var(--ink);
 }
 
-.tie-radio-opt input[type="radio"] {
+.tie-radio-opt.is-disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.tie-radio-opt input[type="radio"],
+.tie-radio-opt input[type="checkbox"] {
   margin: 0;
   accent-color: var(--teal);
   cursor: pointer;
+}
+
+.tie-radio-opt.is-disabled input[type="checkbox"] {
+  cursor: not-allowed;
 }
 
 .tie-radio-desc {
@@ -2481,6 +2499,11 @@
 
   .btn-sm {
     min-height: 34px;
+  }
+
+  #resetSampleBtn {
+    min-height: 34px;
+    padding: 6px 8px;
   }
 
   .poc-bar {

@@ -249,7 +249,7 @@
     "id": "EVAL-07",
     "category": "eight_min_math",
     "gate": "P0",
-    "title": "8-Min Rule: 7 min 97110 yields 0 billable units",
+    "title": "8-Min Rule: 7 min 97110 yields 0 billable units & Tier 2 BELOW_8MIN_THRESHOLD advisory",
     "mode": "outpatient_ortho",
     "pocContext": {
       "treatedSide": "R",
@@ -265,15 +265,15 @@
       "totalUnits": 0,
       "expectedAllocations": { "97110": 0 },
       "hasTie": false,
-      "expectedExactTier": 1,
-      "requiredFindingIds": ["CLINICAL_DRAFT_GROUNDED"],
-      "forbiddenFindingIds": ["CPT_REMAINDER_TIE"],
+      "expectedExactTier": 2,
+      "requiredFindingIds": ["BELOW_8MIN_THRESHOLD"],
+      "forbiddenFindingIds": ["CPT_REMAINDER_TIE", "CLINICAL_DRAFT_GROUNDED"],
       "requireUnstatedRom": false,
       "requireUngroundedCatch": false,
       "requireValidFhir": true,
       "requireZeroFhirProcedures": true,
       "requireValidSchema": true,
-      "requiredCitations": []
+      "requiredCitations": ["CMS-8MIN-5-20"]
     }
   },
   {

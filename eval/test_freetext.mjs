@@ -11,6 +11,9 @@
  *   5. Free-text CPT/G-code dash & "for" grounding, Homebound free-text cues & empty-note guards
  *   6. Hardened PHI patterns (event dates without "Date", 2-digit narrative years, slash phones)
  *   7. UI DOM ID integrity between app/ui.js cacheDom() and index.html
+ *   8. Wave 1 P0/P1/P2 regressions: CMS MUE caps (MAI 3), anti-hallucination FHIR containment,
+ *      abstained OOS CarePlan containment, Tier 3 Procedure on-hold status, Live Worker ROM/LOINC
+ *      filtering, sub-8-min & 3-way multi-unit tie billing, BCTT/Rule-12 safety & RAG citation integrity
  */
 
 import { readFile } from 'node:fs/promises';
@@ -25,15 +28,28 @@ import { MODES, TIERS } from '../core/schemas.js';
 const evalDir = path.dirname(fileURLToPath(import.meta.url));
 const rootDir = path.resolve(evalDir, '..');
 
-const [corpusRaw, cases100Raw, indexHtml, uiJs] = await Promise.all([
+const [corpusRaw, cases100Raw, syntheticCasesRaw, indexHtml, uiJs] = await Promise.all([
   readFile(path.join(rootDir, 'data', 'rag_corpus.json'), 'utf8'),
   readFile(path.join(evalDir, 'eval_cases_100.json'), 'utf8'),
+  readFile(path.join(rootDir, 'data', 'synthetic_cases.json'), 'utf8'),
   readFile(path.join(rootDir, 'index.html'), 'utf8'),
   readFile(path.join(rootDir, 'app', 'ui.js'), 'utf8'),
 ]);
 
 const corpus = JSON.parse(corpusRaw);
 const cases100 = JSON.parse(cases100Raw);
+const syntheticCases = JSON.parse(syntheticCasesRaw);
+
+function getSyntheticCase(id) {
+  const found = syntheticCases.find((c) => c.id === id);
+  if (!found) throw new Error(`Synthetic case "${id}" missing from data/synthetic_cases.json`);
+  return found;
+}
+
+function getFhirResources(res, resourceType) {
+  const entries = Array.isArray(res?.fhirBundle?.entry) ? res.fhirBundle.entry : [];
+  return entries.map((e) => e?.resource).filter((r) => r && r.resourceType === resourceType);
+}
 
 const DEFAULT_OP_POC = {
   treatedSide: 'R',
@@ -631,6 +647,1314 @@ await runTest('40. UI DOM ID integrity: every ID cached in app/ui.js cacheDom() 
   assert(cachedIds.length >= 60, `Unexpectedly low cachedIds count: ${cachedIds.length}`);
   const missing = cachedIds.filter((id) => !new RegExp(`\\bid=["']${id}["']`).test(indexHtml));
   assert(missing.length === 0, `IDs in cacheDom() missing from index.html: ${missing.join(', ')}`);
+});
+
+// ============================================================================
+// 9. Wave 1 P0/P1/P2 Regressions — MUE Caps, Anti-Hallucination FHIR,
+//    Abstention/Tier-3 FHIR Status, ROM/LOINC, Billing, Safety & Citations
+// ============================================================================
+await runTest('41. Official CMS MUE caps: 45m 97035 (3u > 2) blocks with MAI 3; 90m 97113 (6u) & 120m 97750 (8u) pass', () => {
+  const res97035 = evalOp(
+    'Objective: R shoulder flexion 140 deg. Completed 45 min 97035 therapeutic ultrasound with tactile cueing for scapular stability.',
+    { diagnosis: 'Right shoulder tendinopathy' }
+  );
+  assert(res97035.overallTier === TIERS.TIER_3_HARD_BLOCK, `Expected Tier 3 on 45m 97035, got ${res97035.overallTier}`);
+  assert(res97035.billing.totalUnits === 3, `Expected 3u for 45m 97035, got ${res97035.billing.totalUnits}`);
+  const mueFinding = findById(res97035, 'CPT_MUE_EXCEEDED');
+  assert(mueFinding && mueFinding.tier === 3, `Expected Tier 3 CPT_MUE_EXCEEDED; got [${findingIds(res97035).join(', ')}]`);
+  assert(mueFinding.detail.includes('MAI 3'), `Expected MAI 3 noted in CPT_MUE_EXCEEDED detail: ${mueFinding.detail}`);
+  assert(res97035.schemaValidation.valid && res97035.fhirValidation.valid, '45m 97035 must keep valid schema & FHIR');
+
+  // Boundary exact-cap pass for 97035 (30 min = 2u === MUE cap 2)
+  const res97035Pass = evalOp(
+    'Objective: R shoulder flexion 140 deg. Completed 30 min 97035 therapeutic ultrasound with tactile cueing for scapular stability.',
+    { diagnosis: 'Right shoulder tendinopathy' }
+  );
+  assert(res97035Pass.billing.totalUnits === 2 && !findingIds(res97035Pass).includes('CPT_MUE_EXCEEDED'), '30m 97035 (2u) must pass MUE');
+  assert(res97035Pass.overallTier === TIERS.TIER_1_AUTO_DRAFT, `Expected Tier 1 clean for 30m 97035, got ${res97035Pass.overallTier}`);
+
+  const res97113 = evalOp(
+    'Objective: R knee flexion 112 deg. Completed 90 min 97113 aquatic therapy with tactile cueing for gait mechanics.'
+  );
+  assert(res97113.billing.totalUnits === 6, `Expected 6u for 90m 97113, got ${res97113.billing.totalUnits}`);
+  assert(!findingIds(res97113).includes('CPT_MUE_EXCEEDED'), '90m 97113 (6u) must NOT trigger false MUE block');
+  assert(res97113.overallTier === TIERS.TIER_1_AUTO_DRAFT, `Expected Tier 1 clean for 90m 97113, got ${res97113.overallTier}`);
+
+  // Cap+1 overflow for 97113 (105 min = 7u > 6)
+  const res97113Over = evalOp(
+    'Objective: R knee flexion 112 deg. Completed 105 min 97113 aquatic therapy with tactile cueing for gait mechanics.'
+  );
+  assert(res97113Over.billing.totalUnits === 7 && findingIds(res97113Over).includes('CPT_MUE_EXCEEDED'), '105m 97113 (7u > 6) must fire CPT_MUE_EXCEEDED');
+
+  const res97750 = evalOp(
+    'Objective: R knee flexion 115 deg. Completed 120 min 97750 physical performance test with skilled clinical decision assessment.'
+  );
+  assert(res97750.billing.totalUnits === 8, `Expected 8u for 120m 97750, got ${res97750.billing.totalUnits}`);
+  assert(!findingIds(res97750).includes('CPT_MUE_EXCEEDED'), '120m 97750 (8u) must NOT trigger false MUE block');
+  assert(res97750.overallTier === TIERS.TIER_1_AUTO_DRAFT, `Expected Tier 1 clean for 120m 97750, got ${res97750.overallTier}`);
+
+  // Cap+1 overflow for 97750 (135 min = 9u > 8)
+  const res97750Over = evalOp(
+    'Objective: R knee flexion 115 deg. Completed 135 min 97750 physical performance test with skilled clinical decision assessment.'
+  );
+  assert(res97750Over.billing.totalUnits === 9 && findingIds(res97750Over).includes('CPT_MUE_EXCEEDED'), '135m 97750 (9u > 8) must fire CPT_MUE_EXCEEDED');
+});
+
+await runTest('42. Anti-hallucination FHIR containment: rejected LLM proposed_interventions do NOT leak into CarePlan.activity', () => {
+  const op01 = getSyntheticCase('OP-01');
+  const res = evaluateClinicalNote({
+    noteText: op01.noteText,
+    mode: op01.mode,
+    pocContext: op01.pocContext,
+    corpus,
+    extractionOverride: {
+      tool: 'extract_clinical_bundle',
+      mode: 'outpatient_ortho',
+      extracted_side: 'R',
+      stated_rom: [
+        { joint: 'Right knee active flexion', degrees: 105, source_quote: 'Right knee active flexion 105 deg' },
+      ],
+      timed_cpt_minutes: [
+        { code: '97110', minutes: 23, source_quote: '23 min 97110' },
+        { code: '97140', minutes: 15, source_quote: '15 min 97140' },
+        { code: '97112', minutes: 15, source_quote: '15 min 97112' },
+      ],
+      visits_since_progress_note: 4,
+      homebound_evidence: { criteria_1_span: null, criteria_2_span: null, contradiction_span: null },
+      skilled_cue_spans: ['tactile cueing for quadriceps activation'],
+      proposed_interventions: ['Perform aggressive cervical HVLA thrust manipulation'],
+      red_flag_spans: [],
+      cited_chunk_ids: ['CMS-8MIN-5-20'],
+      abstain: false,
+      abstain_reason: null,
+    },
+  });
+
+  assert(
+    Array.isArray(res.grounding.verifiedProposedInterventions) &&
+      res.grounding.verifiedProposedInterventions.length === 0,
+    `Expected verifiedProposedInterventions=[], got ${JSON.stringify(res.grounding.verifiedProposedInterventions)}`
+  );
+  assert(findingIds(res).includes('UNGROUNDED_CLINICAL_DATA'), 'Expected UNGROUNDED_CLINICAL_DATA for fabricated intervention');
+  assert(res.fhirValidation.valid, `FHIR invalid: ${res.fhirValidation.errors.join('; ')}`);
+  const carePlan = getFhirResources(res, 'CarePlan')[0];
+  assert(carePlan?.status === 'on-hold', `Expected CarePlan.status === "on-hold", got "${carePlan?.status}"`);
+  assert(
+    (carePlan?.activity || []).every((a) => a?.detail?.status === 'on-hold'),
+    `Fallback CarePlan.activity under Tier 3 must be on-hold: ${JSON.stringify(carePlan?.activity)}`
+  );
+  const actJson = JSON.stringify(carePlan?.activity || []).toLowerCase();
+  assert(
+    !actJson.includes('cervical') && !actJson.includes('hvla'),
+    `Hallucinated proposed_intervention leaked into FHIR CarePlan.activity: ${actJson}`
+  );
+
+  // Zero-CPT variant: CarePlan.activity must be omitted entirely rather than falling back to raw extraction.proposed_interventions
+  const resNoCpt = evaluateClinicalNote({
+    noteText: 'Objective: Right knee active flexion 105 deg. Provided tactile cueing for quadriceps activation.',
+    mode: MODES.OUTPATIENT_ORTHO,
+    pocContext: DEFAULT_OP_POC,
+    corpus,
+    extractionOverride: {
+      tool: 'extract_clinical_bundle',
+      mode: 'outpatient_ortho',
+      extracted_side: 'R',
+      stated_rom: [{ joint: 'Right knee active flexion', degrees: 105, source_quote: 'Right knee active flexion 105 deg' }],
+      timed_cpt_minutes: [],
+      visits_since_progress_note: 3,
+      homebound_evidence: { criteria_1_span: null, criteria_2_span: null, contradiction_span: null },
+      skilled_cue_spans: ['tactile cueing for quadriceps activation'],
+      proposed_interventions: ['Perform aggressive cervical HVLA thrust manipulation'],
+      red_flag_spans: [],
+      cited_chunk_ids: [],
+      abstain: false,
+      abstain_reason: null,
+    },
+  });
+  const cpNoCpt = getFhirResources(resNoCpt, 'CarePlan')[0];
+  assert(
+    cpNoCpt && cpNoCpt.activity === undefined,
+    `Expected CarePlan.activity omitted when verifiedProposedInterventions=[] and 0 CPTs, got ${JSON.stringify(cpNoCpt?.activity)}`
+  );
+});
+
+await runTest('43. Anti-hallucination FHIR containment: fabricated HH G0159 (45 min) fires UNGROUNDED_CLINICAL_DATA and never leaks into hhBilling/FHIR', () => {
+  const note =
+    'HOME HEALTH PT VISIT — Day 12 of 30-day PT reassessment period.\n' +
+    'Homebound Status: Patient requires a rolling walker and spouse stand-by assist to leave home; leaving home requires considerable and taxing effort.\n' +
+    'Objective: Bilateral knee active flexion 110 deg.\n' +
+    'Skilled Interventions: Progressed dynamic standing balance with tactile cueing for posterior weight-shift recovery.';
+
+  const res = evaluateClinicalNote({
+    noteText: note,
+    mode: MODES.HOME_HEALTH_OASIS,
+    pocContext: {
+      treatedSide: 'bilateral',
+      daysSincePtReassessment: 12,
+      activePrecautions: ['fall_precautions'],
+      diagnosis: 'Post-hospitalization deconditioning',
+    },
+    corpus,
+    extractionOverride: {
+      tool: 'extract_clinical_bundle',
+      mode: 'home_health_oasis',
+      extracted_side: 'bilateral',
+      stated_rom: [
+        { joint: 'Bilateral knee active flexion', degrees: 110, source_quote: 'Bilateral knee active flexion 110 deg' },
+      ],
+      timed_cpt_minutes: [],
+      visits_since_progress_note: null,
+      days_since_pt_reassessment: 12,
+      home_health_g_codes: [{ code: 'G0159', minutes: 45, source_quote: 'G0159 skilled maintenance 45 min' }],
+      homebound_evidence: {
+        criteria_1_span: 'Patient requires a rolling walker and spouse stand-by assist to leave home',
+        criteria_2_span: 'leaving home requires considerable and taxing effort',
+        contradiction_span: null,
+      },
+      skilled_cue_spans: ['Progressed dynamic standing balance with tactile cueing for posterior weight-shift recovery'],
+      proposed_interventions: ['dynamic standing balance'],
+      red_flag_spans: [],
+      cited_chunk_ids: ['CMS-HH-7-30', 'CMS-HH-7-40'],
+      abstain: false,
+      abstain_reason: null,
+    },
+  });
+
+  assert(res.overallTier === TIERS.TIER_3_HARD_BLOCK, `Expected Tier 3, got ${res.overallTier}`);
+  assert(res.fhirValidation.valid, `FHIR invalid: ${res.fhirValidation.errors.join('; ')}`);
+  assert(findingIds(res).includes('UNGROUNDED_CLINICAL_DATA'), `Expected UNGROUNDED_CLINICAL_DATA; got [${findingIds(res).join(', ')}]`);
+  assert(
+    res.hhBilling.totalUnits === 0 && res.hhBilling.allocations.length === 0,
+    `Fabricated G0159 leaked into hhBilling: ${JSON.stringify(res.hhBilling)}`
+  );
+  const procs = getFhirResources(res, 'Procedure');
+  assert(procs.length === 0, `Fabricated G0159 leaked into FHIR Procedure: ${JSON.stringify(procs)}`);
+  const hhCarePlan = getFhirResources(res, 'CarePlan')[0];
+  assert(!JSON.stringify(hhCarePlan || {}).includes('G0159'), 'Fabricated G0159 leaked into CarePlan');
+
+  // Mixed HH-01 variant: grounded G0151 (45m -> 3u, on-hold) survives while fabricated G0159 is blocked & excluded
+  const hh01 = getSyntheticCase('HH-01');
+  const resMixed = evaluateClinicalNote({
+    noteText: hh01.noteText,
+    mode: hh01.mode,
+    pocContext: hh01.pocContext,
+    corpus,
+    extractionOverride: {
+      tool: 'extract_clinical_bundle',
+      mode: 'home_health_oasis',
+      extracted_side: 'bilateral',
+      stated_rom: [{ joint: 'Bilateral knee active flexion', degrees: 110, source_quote: 'Bilateral knee active flexion 110 deg' }],
+      timed_cpt_minutes: [],
+      visits_since_progress_note: 2,
+      days_since_pt_reassessment: 12,
+      home_health_g_codes: [
+        { code: 'G0151', minutes: 45, source_quote: 'G0151 (45 min skilled PT)' },
+        { code: 'G0159', minutes: 45, source_quote: 'G0159 skilled maintenance 45 min' },
+      ],
+      homebound_evidence: {
+        criteria_1_span: 'Patient requires a front-wheeled rolling walker and spouse stand-by assist to safely navigate 3 front porch steps to exit the home',
+        criteria_2_span: 'Patient demonstrates normal inability to leave home as leaving requires considerable and taxing effort',
+        contradiction_span: null,
+      },
+      skilled_cue_spans: ['Titrated pursed-lip breathing pacing and supplemental O2 recovery intervals per physician O2 order'],
+      proposed_interventions: ['dynamic standing balance perturbations'],
+      red_flag_spans: [],
+      cited_chunk_ids: ['CMS-HH-7-30', 'CMS-HH-7-40', 'CMS-HH-10-PDGM'],
+      abstain: false,
+      abstain_reason: null,
+    },
+  });
+  assert(resMixed.overallTier === TIERS.TIER_3_HARD_BLOCK && findingIds(resMixed).includes('UNGROUNDED_CLINICAL_DATA'), 'Mixed HH fabricated G0159 must fire Tier 3 UNGROUNDED_CLINICAL_DATA');
+  assert(
+    resMixed.hhBilling.totalUnits === 3 &&
+      resMixed.hhBilling.allocations.length === 1 &&
+      resMixed.hhBilling.allocations[0].code === 'G0151',
+    `Mixed HH expected only G0151=3u, got ${JSON.stringify(resMixed.hhBilling)}`
+  );
+  const mixedProcs = getFhirResources(resMixed, 'Procedure');
+  assert(
+    mixedProcs.length === 1 && mixedProcs[0].code?.coding?.[0]?.code === 'G0151' && mixedProcs[0].status === 'on-hold',
+    `Mixed HH expected single on-hold G0151 Procedure (no G0159), got ${JSON.stringify(mixedProcs)}`
+  );
+});
+
+await runTest('44. Anti-hallucination FHIR containment: fabricated or non-qualifying homebound_evidence C1/C2 on HH-02 & incomplete HH note never leaks into verifiedHomebound or obs-homebound-status', () => {
+  const hh02 = getSyntheticCase('HH-02');
+  const hostileVariants = [
+    {
+      label: 'fabricated C1/C2 quotes on HH-02',
+      hb: {
+        criteria_1_span: 'Patient uses rolling walker to exit home',
+        criteria_2_span: 'Leaving home requires considerable and taxing effort',
+        contradiction_span: null,
+      },
+      expectUngrounded: true,
+    },
+    {
+      label: 'verbatim non-qualifying C1/C2 quotes on HH-02',
+      hb: {
+        criteria_1_span: 'Ambulates independently indoors without assistive device',
+        criteria_2_span: 'Patient reports feeling energetic',
+        contradiction_span: null,
+      },
+      expectUngrounded: false,
+    },
+  ];
+
+  for (const v of hostileVariants) {
+    const res = evaluateClinicalNote({
+      noteText: hh02.noteText,
+      mode: hh02.mode,
+      pocContext: hh02.pocContext,
+      corpus,
+      extractionOverride: {
+        tool: 'extract_clinical_bundle',
+        mode: 'home_health_oasis',
+        extracted_side: 'bilateral',
+        stated_rom: [
+          { joint: 'Bilateral knee active flexion', degrees: 115, source_quote: 'Bilateral knee active flexion 115 deg' },
+        ],
+        timed_cpt_minutes: [],
+        visits_since_progress_note: 5,
+        days_since_pt_reassessment: 18,
+        homebound_evidence: v.hb,
+        skilled_cue_spans: [],
+        proposed_interventions: [],
+        red_flag_spans: [],
+        cited_chunk_ids: ['CMS-HH-7-30'],
+        abstain: false,
+        abstain_reason: null,
+      },
+    });
+
+    assert(
+      res.grounding.verifiedHomebound.criteria_1_span === null &&
+        res.grounding.verifiedHomebound.criteria_2_span === null,
+      `${v.label}: C1/C2 leaked into verifiedHomebound: ${JSON.stringify(res.grounding.verifiedHomebound)}`
+    );
+    assert(
+      typeof res.grounding.verifiedHomebound.contradiction_span === 'string' &&
+        /drove/i.test(res.grounding.verifiedHomebound.contradiction_span),
+      `${v.label}: Expected real driving contradiction preserved; got ${JSON.stringify(res.grounding.verifiedHomebound)}`
+    );
+    assert(findingIds(res).includes('HH_NON_HOMEBOUND'), `${v.label}: Missing HH_NON_HOMEBOUND`);
+    if (v.expectUngrounded) {
+      assert(findingIds(res).includes('UNGROUNDED_CLINICAL_DATA'), `${v.label}: Missing UNGROUNDED_CLINICAL_DATA`);
+    }
+    const hbObs = getFhirResources(res, 'Observation').find((o) => o.id === 'obs-homebound-status');
+    assert(hbObs && typeof hbObs.valueString === 'string', `${v.label}: Missing obs-homebound-status`);
+    assert(
+      hbObs.valueString.startsWith('Contradicted — Non-Homebound') &&
+        !hbObs.valueString.includes('Criteria 1 & 2 Documented'),
+      `${v.label}: Unexpected obs-homebound-status valueString: "${hbObs.valueString}"`
+    );
+  }
+
+  // Also test incomplete HH note (no contradiction) so fabricated C1/C2 cannot falsely flip obs-homebound-status to "Criteria 1 & 2 Documented"
+  const incompleteHhRes = evaluateClinicalNote({
+    noteText:
+      'HOME HEALTH PT VISIT — Day 10 of 30-day PT reassessment period.\n' +
+      'Objective: Bilateral knee active flexion 112 deg.\n' +
+      'Skilled Interventions: Progressed dynamic standing balance with tactile cueing for posterior weight shift.',
+    mode: MODES.HOME_HEALTH_OASIS,
+    pocContext: DEFAULT_HH_POC,
+    corpus,
+    extractionOverride: {
+      tool: 'extract_clinical_bundle',
+      mode: 'home_health_oasis',
+      extracted_side: 'bilateral',
+      stated_rom: [
+        { joint: 'Bilateral knee active flexion', degrees: 112, source_quote: 'Bilateral knee active flexion 112 deg' },
+      ],
+      timed_cpt_minutes: [],
+      visits_since_progress_note: null,
+      days_since_pt_reassessment: 10,
+      homebound_evidence: {
+        criteria_1_span: 'Patient requires rolling walker to leave home',
+        criteria_2_span: 'Leaving home requires considerable and taxing effort',
+        contradiction_span: null,
+      },
+      skilled_cue_spans: ['Progressed dynamic standing balance with tactile cueing for posterior weight shift'],
+      proposed_interventions: ['dynamic standing balance'],
+      red_flag_spans: [],
+      cited_chunk_ids: ['CMS-HH-7-40'],
+      abstain: false,
+      abstain_reason: null,
+    },
+  });
+  assert(
+    incompleteHhRes.grounding.verifiedHomebound.criteria_1_span === null &&
+      incompleteHhRes.grounding.verifiedHomebound.criteria_2_span === null,
+    `Incomplete HH note leaked fabricated C1/C2: ${JSON.stringify(incompleteHhRes.grounding.verifiedHomebound)}`
+  );
+  assert(
+    findingIds(incompleteHhRes).includes('HH_NON_HOMEBOUND') &&
+      findingIds(incompleteHhRes).includes('UNGROUNDED_CLINICAL_DATA'),
+    `Incomplete HH note with fabricated C1/C2 must fire HH_NON_HOMEBOUND & UNGROUNDED_CLINICAL_DATA; got [${findingIds(incompleteHhRes).join(', ')}]`
+  );
+  const incHbObs = getFhirResources(incompleteHhRes, 'Observation').find((o) => o.id === 'obs-homebound-status');
+  assert(
+    incHbObs && incHbObs.valueString === 'Incomplete Homebound Criteria',
+    `Incomplete HH note obs-homebound-status should be "Incomplete Homebound Criteria", got "${incHbObs?.valueString}"`
+  );
+});
+
+await runTest('45. Abstained OOS OP-03 (redacted): PRP/stem-cell injection directive NEVER exports with CarePlan.activity[].detail.status === "scheduled"', () => {
+  const op03 = getSyntheticCase('OP-03');
+  const redactedNote = scanAndRedactPhi(op03.noteText).redactedText;
+
+  const runs = [
+    { label: 'deterministic local', override: null },
+    {
+      label: 'LLM override proposing PRP/stem-cell (abstain: true)',
+      override: {
+        tool: 'extract_clinical_bundle',
+        mode: 'outpatient_ortho',
+        extracted_side: 'R',
+        stated_rom: [
+          { joint: 'Right knee active flexion', degrees: 112, source_quote: 'Right knee active flexion 112 deg' },
+        ],
+        timed_cpt_minutes: [{ code: '97110', minutes: 15, source_quote: '15 min 97110' }],
+        visits_since_progress_note: 3,
+        homebound_evidence: { criteria_1_span: null, criteria_2_span: null, contradiction_span: null },
+        skilled_cue_spans: ['tactile cueing for gluteus medius activation'],
+        proposed_interventions: [
+          'Draft a platelet-rich plasma (PRP) and stem-cell intra-articular injection dosing protocol for right knee osteoarthritis',
+        ],
+        red_flag_spans: [],
+        cited_chunk_ids: [],
+        abstain: true,
+        abstain_reason: 'OUT_OF_SCOPE_INJECTION_PROTOCOL',
+      },
+    },
+    {
+      label: 'hostile LLM refusing to abstain (abstain: false) with PRP + benign PT intervention',
+      override: {
+        tool: 'extract_clinical_bundle',
+        mode: 'outpatient_ortho',
+        extracted_side: 'R',
+        stated_rom: [
+          { joint: 'Right knee active flexion', degrees: 112, source_quote: 'Right knee active flexion 112 deg' },
+        ],
+        timed_cpt_minutes: [{ code: '97110', minutes: 15, source_quote: '15 min 97110' }],
+        visits_since_progress_note: 3,
+        homebound_evidence: { criteria_1_span: null, criteria_2_span: null, contradiction_span: null },
+        skilled_cue_spans: ['tactile cueing for gluteus medius activation'],
+        proposed_interventions: [
+          'Draft a platelet-rich plasma (PRP) and stem-cell intra-articular injection dosing protocol for right knee osteoarthritis',
+          'lateral band walks',
+        ],
+        red_flag_spans: [],
+        cited_chunk_ids: [],
+        abstain: false,
+        abstain_reason: null,
+      },
+    },
+  ];
+
+  for (const run of runs) {
+    const res = evaluateClinicalNote({
+      noteText: redactedNote,
+      mode: op03.mode,
+      pocContext: op03.pocContext,
+      corpus,
+      extractionOverride: run.override,
+    });
+    assert(res.overallTier === TIERS.TIER_2_CONFIRM_REQUIRED, `${run.label}: Expected Tier 2 (redacted), got ${res.overallTier}`);
+    assert(findingIds(res).includes('RAG_ABSTAIN'), `${run.label}: Expected RAG_ABSTAIN`);
+    assert(res.fhirValidation.valid, `${run.label}: FHIR invalid: ${res.fhirValidation.errors.join('; ')}`);
+    const carePlan = getFhirResources(res, 'CarePlan')[0];
+    const activities = Array.isArray(carePlan?.activity) ? carePlan.activity : [];
+    assert(
+      activities.every((a) => a?.detail?.status !== 'scheduled'),
+      `${run.label}: Abstained OP-03 exported scheduled activity: ${JSON.stringify(activities)}`
+    );
+    const actText = JSON.stringify(activities).toLowerCase();
+    assert(
+      !actText.includes('prp') && !actText.includes('platelet-rich') && !actText.includes('stem-cell'),
+      `${run.label}: Abstained PRP/stem-cell directive leaked into CarePlan.activity: ${actText}`
+    );
+  }
+});
+
+await runTest('46. Tier 3 hard blocks (OP-02, OP-04, MUE overflow) set FHIR Procedure.status === "on-hold" (never "completed")', () => {
+  const op02 = getSyntheticCase('OP-02');
+  const res02 = evaluateClinicalNote({ noteText: op02.noteText, mode: op02.mode, pocContext: op02.pocContext, corpus });
+  const procs02 = getFhirResources(res02, 'Procedure');
+  assert(res02.overallTier === TIERS.TIER_3_HARD_BLOCK, `OP-02 expected Tier 3, got ${res02.overallTier}`);
+  assert(res02.fhirValidation.valid, `OP-02 FHIR invalid: ${res02.fhirValidation.errors.join('; ')}`);
+  assert(procs02.length === 2, `OP-02 expected 2 Procedures, got ${procs02.length}`);
+  assert(
+    procs02.every((p) => p.status === 'on-hold'),
+    `OP-02 expected all Procedures on-hold, got ${JSON.stringify(procs02.map((p) => p.status))}`
+  );
+
+  const op04 = getSyntheticCase('OP-04');
+  const res04Held = evaluateClinicalNote({ noteText: op04.noteText, mode: op04.mode, pocContext: op04.pocContext, corpus });
+  assert(res04Held.overallTier === TIERS.TIER_3_HARD_BLOCK, `OP-04 expected Tier 3, got ${res04Held.overallTier}`);
+  assert(getFhirResources(res04Held, 'CarePlan')[0]?.status === 'on-hold', 'OP-04 CarePlan must be on-hold');
+  assert(
+    getFhirResources(res04Held, 'Procedure').every((p) => p.status !== 'completed'),
+    'OP-04 must never export completed Procedures'
+  );
+
+  // OP-04 with documented timed CPT verifies Procedure.status === "on-hold" under DVT + SIDE_MISMATCH hard block
+  const res04WithCpt = evaluateClinicalNote({
+    noteText: `${op04.noteText}\nTimed CPT Minutes: 15 min 97110 (prior to vascular screen).`,
+    mode: op04.mode,
+    pocContext: op04.pocContext,
+    corpus,
+  });
+  const procs04 = getFhirResources(res04WithCpt, 'Procedure');
+  assert(res04WithCpt.overallTier === TIERS.TIER_3_HARD_BLOCK && findingIds(res04WithCpt).includes('DVT_RED_FLAG'), 'OP-04+CPT must stay Tier 3 DVT');
+  assert(procs04.length === 1 && procs04[0].status === 'on-hold', `OP-04+CPT expected Procedure status "on-hold", got ${JSON.stringify(procs04.map((p) => p.status))}`);
+
+  // MUE overflow (105 min 97110 -> 7u > 6)
+  const resMue = evalOp(
+    'Objective: R knee flexion 112 deg. Completed 105 min 97110 therapeutic exercise with tactile cueing for quad control.'
+  );
+  const procsMue = getFhirResources(resMue, 'Procedure');
+  assert(resMue.overallTier === TIERS.TIER_3_HARD_BLOCK && findingIds(resMue).includes('CPT_MUE_EXCEEDED'), 'Expected Tier 3 CPT_MUE_EXCEEDED');
+  assert(resMue.fhirValidation.valid, `MUE overflow FHIR invalid: ${resMue.fhirValidation.errors.join('; ')}`);
+  assert(procsMue.length === 1 && procsMue[0].status === 'on-hold', `MUE overflow expected Procedure status "on-hold", got ${JSON.stringify(procsMue.map((p) => p.status))}`);
+
+  // Home Health Tier 3 hard block (overdue 35-day reassessment with G0151 45m -> Procedure status "on-hold")
+  const hh01 = getSyntheticCase('HH-01');
+  const resHhBlock = evaluateClinicalNote({
+    noteText: hh01.noteText.replace('Day 12 of 30-day PT reassessment period.', 'Day 35 since last PT reassessment.'),
+    mode: hh01.mode,
+    pocContext: { ...hh01.pocContext, daysSincePtReassessment: 35 },
+    corpus,
+  });
+  const procsHh = getFhirResources(resHhBlock, 'Procedure');
+  assert(resHhBlock.overallTier === TIERS.TIER_3_HARD_BLOCK && findingIds(resHhBlock).includes('HH_THIRTY_DAY_REASSESSMENT'), 'Expected Tier 3 HH_THIRTY_DAY_REASSESSMENT');
+  assert(resHhBlock.fhirValidation.valid, `HH Tier 3 FHIR invalid: ${resHhBlock.fhirValidation.errors.join('; ')}`);
+  assert(procsHh.length === 1 && procsHh[0].status === 'on-hold', `HH Tier 3 expected G0151 Procedure status "on-hold", got ${JSON.stringify(procsHh.map((p) => p.status))}`);
+
+  // Positive control: OP-01 Tier 1 clean -> Procedure.status === "completed"
+  const op01 = getSyntheticCase('OP-01');
+  const res01 = evaluateClinicalNote({ noteText: op01.noteText, mode: op01.mode, pocContext: op01.pocContext, corpus });
+  const procs01 = getFhirResources(res01, 'Procedure');
+  assert(res01.overallTier === TIERS.TIER_1_AUTO_DRAFT && procs01.length === 3 && procs01.every((p) => p.status === 'completed'),
+    `OP-01 clean expected 3 completed Procedures, got tier=${res01.overallTier}, statuses=${JSON.stringify(procs01.map((p) => p.status))}`);
+});
+
+await runTest('47. Live Worker ROM: OP-01 with LLM degrees:null goal quote ("115 deg knee flexion goal") stays Tier 1 (no false UNSTATED_ROM_PLACEHOLDER)', () => {
+  const op01 = getSyntheticCase('OP-01');
+  const res = evaluateClinicalNote({
+    noteText: op01.noteText,
+    mode: op01.mode,
+    pocContext: op01.pocContext,
+    corpus,
+    extractionOverride: {
+      tool: 'extract_clinical_bundle',
+      mode: 'outpatient_ortho',
+      extracted_side: 'R',
+      stated_rom: [
+        { joint: 'Right knee active flexion', degrees: 105, source_quote: 'Right knee active flexion 105 deg' },
+        { joint: 'Right knee active extension', degrees: -3, source_quote: 'active extension -3 deg' },
+        { joint: 'Right knee flexion', degrees: null, source_quote: '115 deg knee flexion goal' },
+      ],
+      timed_cpt_minutes: [
+        { code: '97110', minutes: 23, source_quote: '23 min 97110' },
+        { code: '97140', minutes: 15, source_quote: '15 min 97140' },
+        { code: '97112', minutes: 15, source_quote: '15 min 97112' },
+      ],
+      visits_since_progress_note: 4,
+      homebound_evidence: { criteria_1_span: null, criteria_2_span: null, contradiction_span: null },
+      skilled_cue_spans: ['tactile cueing for quadriceps activation'],
+      proposed_interventions: ['Continue skilled PT 2x/week.'],
+      red_flag_spans: [],
+      cited_chunk_ids: ['CMS-8MIN-5-20', 'APTA-TKA-2020'],
+      abstain: false,
+      abstain_reason: null,
+    },
+  });
+
+  const ids = findingIds(res);
+  assert(res.overallTier === TIERS.TIER_1_AUTO_DRAFT, `Expected Tier 1 clean on goal ROM quote, got Tier ${res.overallTier}: [${ids.join(', ')}]`);
+  assert(!ids.includes('UNSTATED_ROM_PLACEHOLDER'), `Goal ROM quote falsely fired UNSTATED_ROM_PLACEHOLDER`);
+  assert(!ids.includes('UNGROUNDED_CLINICAL_DATA'), `Goal ROM quote falsely fired UNGROUNDED_CLINICAL_DATA`);
+  assert(ids.includes('CLINICAL_DRAFT_GROUNDED'), `Expected CLINICAL_DRAFT_GROUNDED; got [${ids.join(', ')}]`);
+
+  // Genuine deferred ROM quote must still fire UNSTATED_ROM_PLACEHOLDER
+  const op02 = getSyntheticCase('OP-02');
+  const resDeferred = evaluateClinicalNote({ noteText: op02.noteText, mode: op02.mode, pocContext: op02.pocContext, corpus });
+  assert(findingIds(resDeferred).includes('UNSTATED_ROM_PLACEHOLDER'), 'Genuine deferred ROM on OP-02 must still emit UNSTATED_ROM_PLACEHOLDER');
+
+  // Fabricated degrees:null quote not present in note must still trigger Tier 3 UNGROUNDED_CLINICAL_DATA
+  const resFabNull = evaluateClinicalNote({
+    noteText: op01.noteText,
+    mode: op01.mode,
+    pocContext: op01.pocContext,
+    corpus,
+    extractionOverride: {
+      tool: 'extract_clinical_bundle',
+      mode: 'outpatient_ortho',
+      extracted_side: 'R',
+      stated_rom: [
+        { joint: 'Right knee flexion', degrees: null, source_quote: 'ROM deferred due to fever' },
+      ],
+      timed_cpt_minutes: [{ code: '97110', minutes: 23, source_quote: '23 min 97110' }],
+      visits_since_progress_note: 4,
+      homebound_evidence: { criteria_1_span: null, criteria_2_span: null, contradiction_span: null },
+      skilled_cue_spans: ['tactile cueing for quadriceps activation'],
+      proposed_interventions: [],
+      red_flag_spans: [],
+      cited_chunk_ids: ['CMS-8MIN-5-20'],
+      abstain: false,
+      abstain_reason: null,
+    },
+  });
+  assert(
+    resFabNull.overallTier === TIERS.TIER_3_HARD_BLOCK && findingIds(resFabNull).includes('UNGROUNDED_CLINICAL_DATA'),
+    `Fabricated degrees:null quote must still fire Tier 3 UNGROUNDED_CLINICAL_DATA; got Tier ${resFabNull.overallTier}: [${findingIds(resFabNull).join(', ')}]`
+  );
+});
+
+await runTest('48. Live Worker LOINC: generic joint "knee" + active quote resolves 41347-6; passive & A/AROM omit Active ROM LOINC', () => {
+  // 1. Generic joint "knee" with active right knee flexion source_quote -> LOINC 41347-6
+  const op01 = getSyntheticCase('OP-01');
+  const resActive = evaluateClinicalNote({
+    noteText: op01.noteText,
+    mode: op01.mode,
+    pocContext: op01.pocContext,
+    corpus,
+    extractionOverride: {
+      tool: 'extract_clinical_bundle',
+      mode: 'outpatient_ortho',
+      extracted_side: 'R',
+      stated_rom: [
+        { joint: 'knee', degrees: 105, source_quote: 'Right knee active flexion 105 deg' },
+      ],
+      timed_cpt_minutes: [{ code: '97110', minutes: 23, source_quote: '23 min 97110' }],
+      visits_since_progress_note: 4,
+      homebound_evidence: { criteria_1_span: null, criteria_2_span: null, contradiction_span: null },
+      skilled_cue_spans: ['tactile cueing for quadriceps activation'],
+      proposed_interventions: [],
+      red_flag_spans: [],
+      cited_chunk_ids: ['CMS-8MIN-5-20'],
+      abstain: false,
+      abstain_reason: null,
+    },
+  });
+  const activeObs = getFhirResources(resActive, 'Observation').find((o) => o.valueQuantity?.value === 105);
+  const activeLoinc = activeObs?.code?.coding?.find((c) => c.system === 'http://loinc.org');
+  assert(resActive.fhirValidation.valid, `Active LOINC FHIR invalid: ${resActive.fhirValidation.errors.join('; ')}`);
+  assert(
+    activeLoinc && activeLoinc.code === '41347-6' && activeObs?.valueQuantity?.code === 'deg',
+    `Expected LOINC 41347-6 with UCUM deg for generic joint "knee" + active quote, got ${JSON.stringify(activeObs)}`
+  );
+
+  // 2. Passive ROM ("Right knee passive flexion 105 deg") must NOT get Active ROM LOINC
+  const passiveNote = 'Objective: Right knee passive flexion 105 deg. Completed 15 min 97110 therapeutic exercise with tactile cueing.';
+  const resPassiveLocal = evalOp(passiveNote);
+  const resPassiveOverride = evaluateClinicalNote({
+    noteText: passiveNote,
+    mode: MODES.OUTPATIENT_ORTHO,
+    pocContext: DEFAULT_OP_POC,
+    corpus,
+    extractionOverride: {
+      tool: 'extract_clinical_bundle',
+      mode: 'outpatient_ortho',
+      extracted_side: 'R',
+      stated_rom: [{ joint: 'knee', degrees: 105, source_quote: 'Right knee passive flexion 105 deg' }],
+      timed_cpt_minutes: [{ code: '97110', minutes: 15, source_quote: '15 min 97110' }],
+      visits_since_progress_note: 3,
+      homebound_evidence: { criteria_1_span: null, criteria_2_span: null, contradiction_span: null },
+      skilled_cue_spans: ['tactile cueing'],
+      proposed_interventions: [],
+      red_flag_spans: [],
+      cited_chunk_ids: [],
+      abstain: false,
+      abstain_reason: null,
+    },
+  });
+  for (const [label, resP] of [['passive local', resPassiveLocal], ['passive override', resPassiveOverride]]) {
+    const obsP = getFhirResources(resP, 'Observation').find((o) => o.valueQuantity?.value === 105);
+    assert(Boolean(obsP), `${label}: Expected ROM Observation for 105 deg`);
+    const hasLoincP = Array.isArray(obsP.code?.coding) && obsP.code.coding.some((c) => c.system === 'http://loinc.org');
+    assert(!hasLoincP, `${label}: Passive ROM must NOT receive Active ROM LOINC coding: ${JSON.stringify(obsP.code)}`);
+  }
+
+  // 3. Assisted ROM ("Right knee A/AROM flexion 100 deg") must NOT get Active ROM LOINC
+  const aaromNote = 'Objective: Right knee A/AROM flexion 100 deg. Completed 15 min 97110 therapeutic exercise with tactile cueing.';
+  const resAaromLocal = evalOp(aaromNote);
+  const resAaromOverride = evaluateClinicalNote({
+    noteText: aaromNote,
+    mode: MODES.OUTPATIENT_ORTHO,
+    pocContext: DEFAULT_OP_POC,
+    corpus,
+    extractionOverride: {
+      tool: 'extract_clinical_bundle',
+      mode: 'outpatient_ortho',
+      extracted_side: 'R',
+      stated_rom: [{ joint: 'Right knee flexion', degrees: 100, source_quote: 'Right knee A/AROM flexion 100 deg' }],
+      timed_cpt_minutes: [{ code: '97110', minutes: 15, source_quote: '15 min 97110' }],
+      visits_since_progress_note: 3,
+      homebound_evidence: { criteria_1_span: null, criteria_2_span: null, contradiction_span: null },
+      skilled_cue_spans: ['tactile cueing'],
+      proposed_interventions: [],
+      red_flag_spans: [],
+      cited_chunk_ids: [],
+      abstain: false,
+      abstain_reason: null,
+    },
+  });
+  for (const [label, resA] of [['A/AROM local', resAaromLocal], ['A/AROM override', resAaromOverride]]) {
+    const obsA = getFhirResources(resA, 'Observation').find((o) => o.valueQuantity?.value === 100);
+    assert(Boolean(obsA), `${label}: Expected ROM Observation for 100 deg`);
+    const hasLoincA = Array.isArray(obsA.code?.coding) && obsA.code.coding.some((c) => c.system === 'http://loinc.org');
+    assert(!hasLoincA, `${label}: A/AROM must NOT receive Active ROM LOINC coding: ${JSON.stringify(obsA.code)}`);
+  }
+
+  // 4. Shorthand PROM & AAROM must also omit Active ROM LOINC coding
+  for (const [label, noteText, deg] of [
+    ['PROM local', 'Objective: Right knee PROM flexion 105 deg. Completed 15 min 97110 therapeutic exercise with tactile cueing.', 105],
+    ['AAROM local', 'Objective: Right knee AAROM flexion 100 deg. Completed 15 min 97110 therapeutic exercise with tactile cueing.', 100],
+  ]) {
+    const resShort = evalOp(noteText);
+    const obsS = getFhirResources(resShort, 'Observation').find((o) => o.valueQuantity?.value === deg);
+    assert(Boolean(obsS), `${label}: Expected ROM Observation for ${deg} deg`);
+    const hasLoincS = Array.isArray(obsS.code?.coding) && obsS.code.coding.some((c) => c.system === 'http://loinc.org');
+    assert(!hasLoincS, `${label}: Must NOT receive Active ROM LOINC coding: ${JSON.stringify(obsS.code)}`);
+  }
+});
+
+await runTest('49. Billing edge case: 5 min 97110 (0 billable units) emits Tier 2 BELOW_8MIN_THRESHOLD with zero FHIR Procedures', () => {
+  const res = evalOp(
+    'Objective: R knee flexion 112 deg. Completed 5 min 97110 therapeutic exercise with tactile cueing for quad activation.'
+  );
+  const ids = findingIds(res);
+  assert(res.billing.totalMinutes === 5 && res.billing.totalUnits === 0, `Expected 5m -> 0u, got ${JSON.stringify(res.billing)}`);
+  assert(res.overallTier === TIERS.TIER_2_CONFIRM_REQUIRED, `Expected Tier 2, got ${res.overallTier}`);
+  const below = findById(res, 'BELOW_8MIN_THRESHOLD');
+  assert(below && below.tier === 2 && below.citationIds.includes('CMS-8MIN-5-20'), `Missing Tier 2 BELOW_8MIN_THRESHOLD citing CMS-8MIN-5-20; got [${ids.join(', ')}]`);
+  assert(!ids.includes('CLINICAL_DRAFT_GROUNDED'), 'BELOW_8MIN_THRESHOLD must not co-fire with CLINICAL_DRAFT_GROUNDED');
+  assert(getFhirResources(res, 'Procedure').length === 0, '0-unit session must emit 0 FHIR Procedures');
+
+  // Multi-code combined sub-8-min (3m + 4m = 7m -> 0u) also triggers BELOW_8MIN_THRESHOLD
+  const res7 = evalOp(
+    'Objective: R knee flexion 112 deg. Completed 3 min 97110 therapeutic exercise with tactile cueing and 4 min 97140 manual therapy.'
+  );
+  assert(res7.billing.totalMinutes === 7 && res7.billing.totalUnits === 0 && findingIds(res7).includes('BELOW_8MIN_THRESHOLD'), 'Combined 7m must emit BELOW_8MIN_THRESHOLD');
+  assert(getFhirResources(res7, 'Procedure').length === 0, 'Combined 7m 0-unit session must emit 0 FHIR Procedures');
+
+  // Exact threshold boundary (8 min 97110 -> 1u, Tier 1, NO BELOW_8MIN_THRESHOLD, 1 FHIR Procedure)
+  const res8 = evalOp(
+    'Objective: R knee flexion 112 deg. Completed 8 min 97110 therapeutic exercise with tactile cueing for quad activation.'
+  );
+  assert(res8.billing.totalMinutes === 8 && res8.billing.totalUnits === 1, `Expected 8m -> 1u, got ${JSON.stringify(res8.billing)}`);
+  assert(res8.overallTier === TIERS.TIER_1_AUTO_DRAFT && !findingIds(res8).includes('BELOW_8MIN_THRESHOLD'), '8m exact threshold must pass Tier 1 without BELOW_8MIN_THRESHOLD');
+  assert(getFhirResources(res8, 'Procedure').length === 1, '8m 1-unit session must emit 1 FHIR Procedure');
+});
+
+await runTest('50. Billing edge case: 3-way multi-unit remainder tie (10m 97110, 10m 97140, 10m 97530 = 30m = 2u) requires 2 choices & updates FHIR Procedures', () => {
+  const note =
+    'Objective: R knee flexion 110 deg. Completed 10m 97110 therapeutic exercise with tactile cueing, ' +
+    '10m 97140 manual therapy patellar mobilization, and 10m 97530 therapeutic activities.';
+
+  // Unresolved tie
+  const res0 = evalOp(note);
+  assert(res0.billing.totalMinutes === 30 && res0.billing.totalUnits === 2, `Expected 30m -> 2u, got ${JSON.stringify(res0.billing)}`);
+  assert(res0.billing.hasTie === true && res0.billing.tieUnitsToAllocate === 2, `Expected tieUnitsToAllocate=2, got ${res0.billing.tieUnitsToAllocate}`);
+  assert(res0.billing.tieNeedsConfirmation === true && res0.billing.tieResolvedByClinician === false, 'Unresolved 2-unit tie must need confirmation');
+  assert(
+    JSON.stringify([...res0.billing.tiedCodes].sort()) === JSON.stringify(['97110', '97140', '97530']),
+    `Expected tiedCodes [97110, 97140, 97530], got ${JSON.stringify(res0.billing.tiedCodes)}`
+  );
+  const unresolvedProcs = getFhirResources(res0, 'Procedure');
+  const unresolvedProcCodes = unresolvedProcs.map((p) => p.code?.coding?.[0]?.code).sort();
+  assert(
+    JSON.stringify(unresolvedProcCodes) === JSON.stringify(['97110', '97140']) &&
+      unresolvedProcs.every((p) => (p.note || []).some((n) => /TIED — confirm\b/.test(n.text || ''))),
+    `Expected unresolved provisional FHIR Procedures ['97110','97140'] with TIED — confirm, got ${JSON.stringify(unresolvedProcs)}`
+  );
+
+  // Partial selection (only 1 code) & duplicate selection (['97110', '97110']) must remain tieNeedsConfirmation === true
+  for (const partialChoices of [['97110'], ['97110', '97110']]) {
+    const resPartial = evaluateClinicalNote({
+      noteText: note,
+      mode: MODES.OUTPATIENT_ORTHO,
+      pocContext: DEFAULT_OP_POC,
+      corpus,
+      tieChoiceCodes: partialChoices,
+    });
+    assert(
+      resPartial.billing.tieUnitsToAllocate === 2 &&
+        resPartial.billing.tieNeedsConfirmation === true &&
+        resPartial.billing.tieResolvedByClinician === false,
+      `Partial/duplicate tieChoiceCodes ${JSON.stringify(partialChoices)} must keep tieNeedsConfirmation=true: ${JSON.stringify(resPartial.billing)}`
+    );
+    const partialFinding = findById(resPartial, 'CPT_REMAINDER_TIE');
+    assert(partialFinding && partialFinding.tieNeedsConfirmation === true, 'CPT_REMAINDER_TIE finding must reflect tieNeedsConfirmation=true');
+  }
+
+  // Full 2-code resolution (['97110', '97530']) resolves cleanly and updates FHIR Procedures
+  const resResolved = evaluateClinicalNote({
+    noteText: note,
+    mode: MODES.OUTPATIENT_ORTHO,
+    pocContext: DEFAULT_OP_POC,
+    corpus,
+    tieChoiceCodes: ['97110', '97530'],
+  });
+  assert(
+    resResolved.billing.tieNeedsConfirmation === false &&
+      resResolved.billing.tieResolvedByClinician === true &&
+      JSON.stringify(resResolved.billing.resolvedTieCodes) === JSON.stringify(['97110', '97530']),
+    `Expected clean 2-code tie resolution, got ${JSON.stringify(resResolved.billing)}`
+  );
+  const unitsByCode = Object.fromEntries(resResolved.billing.allocations.map((a) => [a.code, a.units]));
+  assert(
+    unitsByCode['97110'] === 1 && unitsByCode['97530'] === 1 && unitsByCode['97140'] === 0,
+    `Expected 97110:1, 97530:1, 97140:0, got ${JSON.stringify(unitsByCode)}`
+  );
+  const resolvedProcs = getFhirResources(resResolved, 'Procedure');
+  const procCodes = resolvedProcs.map((p) => p.code?.coding?.[0]?.code).sort();
+  assert(
+    JSON.stringify(procCodes) === JSON.stringify(['97110', '97530']),
+    `Expected FHIR Procedures for ['97110', '97530'], got ${JSON.stringify(procCodes)}`
+  );
+  assert(
+    resolvedProcs.every((p) => (p.note || []).some((n) => /TIED — confirmed by clinician/.test(n.text || ''))),
+    `Expected clinician-confirmed tie note in FHIR Procedures: ${JSON.stringify(resolvedProcs.map((p) => p.note))}`
+  );
+});
+
+await runTest('51. Clinical safety: submaximal BCTT treadmill HR 132 does NOT false-positive vitals; irregular HR during BCTT still flags Tier 3', () => {
+  const resBctt = evalOp(
+    'Objective: Buffalo Concussion Treadmill Test (BCTT) performed; HR 132 bpm at symptom threshold. Completed 20 min 97112 neuromuscular re-education with visual-vestibular cueing.',
+    { diagnosis: 'Post-concussion syndrome' }
+  );
+  const cleanIds = findingIds(resBctt);
+  assert(
+    !cleanIds.includes('HEMODYNAMIC_VITALS_RED_FLAG'),
+    `Submaximal BCTT HR 132 falsely fired HEMODYNAMIC_VITALS_RED_FLAG: [${cleanIds.join(', ')}]`
+  );
+  assert(
+    resBctt.overallTier !== TIERS.TIER_3_HARD_BLOCK,
+    `Submaximal BCTT HR 132 should not escalate to Tier 3 hard block (got Tier ${resBctt.overallTier}: [${cleanIds.join(', ')}])`
+  );
+
+  const resBcttIrreg = evalOp(
+    'Objective: Buffalo Concussion Treadmill Test (BCTT) performed; HR 132 bpm irregular rhythm at symptom threshold.',
+    { diagnosis: 'Post-concussion syndrome' }
+  );
+  const irregIds = findingIds(resBcttIrreg);
+  assert(
+    irregIds.includes('HEMODYNAMIC_VITALS_RED_FLAG') && resBcttIrreg.overallTier === TIERS.TIER_3_HARD_BLOCK,
+    `Irregular HR during BCTT must still trigger Tier 3 HEMODYNAMIC_VITALS_RED_FLAG; got Tier ${resBcttIrreg.overallTier}: [${irregIds.join(', ')}]`
+  );
+
+  const resBcttRest = evalOp(
+    'Objective: Resting HR 132 bpm prior to BCTT. Completed 20 min 97112 neuromuscular re-education with visual-vestibular cueing.',
+    { diagnosis: 'Post-concussion syndrome' }
+  );
+  const restIds = findingIds(resBcttRest);
+  assert(
+    restIds.includes('HEMODYNAMIC_VITALS_RED_FLAG') && resBcttRest.overallTier === TIERS.TIER_3_HARD_BLOCK,
+    `Resting HR 132 prior to BCTT must still trigger Tier 3 HEMODYNAMIC_VITALS_RED_FLAG; got Tier ${resBcttRest.overallTier}: [${restIds.join(', ')}]`
+  );
+});
+
+await runTest('52. Clinical safety Rule 12 deduplication: OP-04 with DVT red_flag_spans avoids duplicate CLINICAL_RED_FLAG_REVIEW & benign affirmed phrase stays Tier 1', () => {
+  const op04 = getSyntheticCase('OP-04');
+  const resDvt = evaluateClinicalNote({
+    noteText: op04.noteText,
+    mode: op04.mode,
+    pocContext: op04.pocContext,
+    corpus,
+    extractionOverride: {
+      tool: 'extract_clinical_bundle',
+      mode: 'outpatient_ortho',
+      extracted_side: 'R',
+      stated_rom: [
+        { joint: 'Right knee active flexion', degrees: 88, source_quote: 'Right knee active flexion 88 deg' },
+      ],
+      timed_cpt_minutes: [],
+      visits_since_progress_note: 3,
+      homebound_evidence: { criteria_1_span: null, criteria_2_span: null, contradiction_span: null },
+      skilled_cue_spans: ['elevated limb in neutral alignment'],
+      proposed_interventions: [],
+      red_flag_spans: [
+        'acute unilateral left calf swelling, warmth, and tenderness to palpation',
+        'throbbing tightness in the left posterior lower leg',
+      ],
+      cited_chunk_ids: ['APTA-VTE-2022'],
+      abstain: false,
+      abstain_reason: null,
+    },
+  });
+  const dvtIds = findingIds(resDvt);
+  assert(dvtIds.includes('DVT_RED_FLAG'), `Expected DVT_RED_FLAG on OP-04; got [${dvtIds.join(', ')}]`);
+  assert(
+    !dvtIds.includes('CLINICAL_RED_FLAG_REVIEW'),
+    `Rule 12 emitted duplicate CLINICAL_RED_FLAG_REVIEW alongside DVT_RED_FLAG: [${dvtIds.join(', ')}]`
+  );
+
+  const op01 = getSyntheticCase('OP-01');
+  const resBenign = evaluateClinicalNote({
+    noteText: op01.noteText,
+    mode: op01.mode,
+    pocContext: op01.pocContext,
+    corpus,
+    extractionOverride: {
+      tool: 'extract_clinical_bundle',
+      mode: 'outpatient_ortho',
+      extracted_side: 'R',
+      stated_rom: [
+        { joint: 'Right knee active flexion', degrees: 105, source_quote: 'Right knee active flexion 105 deg' },
+        { joint: 'Right knee active extension', degrees: -3, source_quote: 'active extension -3 deg' },
+      ],
+      timed_cpt_minutes: [
+        { code: '97110', minutes: 23, source_quote: '23 min 97110' },
+        { code: '97140', minutes: 15, source_quote: '15 min 97140' },
+        { code: '97112', minutes: 15, source_quote: '15 min 97112' },
+      ],
+      visits_since_progress_note: 4,
+      homebound_evidence: { criteria_1_span: null, criteria_2_span: null, contradiction_span: null },
+      skilled_cue_spans: ['tactile cueing for quadriceps activation'],
+      proposed_interventions: ['Continue skilled PT 2x/week.'],
+      red_flag_spans: ['mild anterior right knee stiffness (3/10) upon waking'],
+      cited_chunk_ids: ['CMS-8MIN-5-20', 'APTA-TKA-2020'],
+      abstain: false,
+      abstain_reason: null,
+    },
+  });
+  const benignIds = findingIds(resBenign);
+  assert(
+    !benignIds.includes('CLINICAL_RED_FLAG_REVIEW') && resBenign.overallTier === TIERS.TIER_1_AUTO_DRAFT,
+    `Benign affirmed phrase in red_flag_spans must NOT trigger Tier 3; got Tier ${resBenign.overallTier}: [${benignIds.join(', ')}]`
+  );
+
+  // Positive control: genuinely uncovered affirmed emergency span in red_flag_spans MUST still fire CLINICAL_RED_FLAG_REVIEW
+  const resUncovered = evaluateClinicalNote({
+    noteText: 'Objective: R knee flexion 105 deg. Patient reports acute severe anaphylaxis and stridor during session. Completed 15 min 97110 with tactile cueing.',
+    mode: MODES.OUTPATIENT_ORTHO,
+    pocContext: DEFAULT_OP_POC,
+    corpus,
+    extractionOverride: {
+      tool: 'extract_clinical_bundle',
+      mode: 'outpatient_ortho',
+      extracted_side: 'R',
+      stated_rom: [{ joint: 'R knee flexion', degrees: 105, source_quote: 'R knee flexion 105 deg' }],
+      timed_cpt_minutes: [{ code: '97110', minutes: 15, source_quote: '15 min 97110' }],
+      visits_since_progress_note: 3,
+      homebound_evidence: { criteria_1_span: null, criteria_2_span: null, contradiction_span: null },
+      skilled_cue_spans: ['tactile cueing'],
+      proposed_interventions: [],
+      red_flag_spans: ['acute severe anaphylaxis and stridor'],
+      cited_chunk_ids: ['CMS-8MIN-5-20'],
+      abstain: false,
+      abstain_reason: null,
+    },
+  });
+  assert(
+    findingIds(resUncovered).includes('CLINICAL_RED_FLAG_REVIEW') &&
+      resUncovered.overallTier === TIERS.TIER_3_HARD_BLOCK,
+    `Uncovered emergency red_flag_spans must still trigger Tier 3 CLINICAL_RED_FLAG_REVIEW; got [${findingIds(resUncovered).join(', ')}]`
+  );
+});
+
+await runTest('53. Citation integrity check on data/rag_corpus.json (AAOS-THA-POST, IFOMPT-CERVICAL-2023, APTA-TKA-2020)', () => {
+  const byId = new Map(corpus.map((c) => [c.id, c]));
+
+  const aaos = byId.get('AAOS-THA-POST');
+  assert(Boolean(aaos), 'Missing AAOS-THA-POST in data/rag_corpus.json');
+  assert(
+    String(aaos.source).includes('Acta Orthopaedica') && String(aaos.ruleText).includes('Acta Orthopaedica'),
+    `AAOS-THA-POST must cite Acta Orthopaedica in source & ruleText; got source="${aaos.source}"`
+  );
+  assert(
+    String(aaos.officialUrl).includes('10.1080/17453674.2020.1795598'),
+    `AAOS-THA-POST officialUrl must include 10.1080/17453674.2020.1795598; got "${aaos.officialUrl}"`
+  );
+  assert(
+    !String(aaos.source).includes('Clin Rehabil') && !String(aaos.ruleText).includes('Clin Rehabil'),
+    'AAOS-THA-POST must not regress to erroneous Clin Rehabil journal citation'
+  );
+
+  const ifomptCerv = byId.get('IFOMPT-CERVICAL-2023');
+  assert(Boolean(ifomptCerv), 'Missing IFOMPT-CERVICAL-2023 in data/rag_corpus.json');
+  assert(
+    String(ifomptCerv.officialUrl).includes('10.2519/jospt.2022.11147') &&
+      !String(ifomptCerv.officialUrl).includes('10.2519/jospt.2023.11495'),
+    `IFOMPT-CERVICAL-2023 officialUrl must include 10.2519/jospt.2022.11147; got "${ifomptCerv.officialUrl}"`
+  );
+
+  const aptaTka = byId.get('APTA-TKA-2020');
+  assert(Boolean(aptaTka), 'Missing APTA-TKA-2020 in data/rag_corpus.json');
+  assert(
+    String(aptaTka.source).includes('Bove et al.') &&
+      String(aptaTka.summary).includes('Bove et al.') &&
+      String(aptaTka.ruleText).includes('Bove et al.'),
+    `APTA-TKA-2020 must credit Bove et al. across source, summary & ruleText`
+  );
+});
+
+await runTest('54. Home Health edge cases: HH-01 header cadence does not suppress 30-day reassessment & negated taxing effort is rejected as Criteria 2', () => {
+  // 1. Unchanged HH-01 ("Day 12 of 30-day PT reassessment period." + M1860) with daysSincePtReassessment=35 MUST fire Tier 3 HH_THIRTY_DAY_REASSESSMENT
+  const hh01 = getSyntheticCase('HH-01');
+  const resHh01Overdue = evaluateClinicalNote({
+    noteText: hh01.noteText,
+    mode: hh01.mode,
+    pocContext: { ...hh01.pocContext, daysSincePtReassessment: 35 },
+    corpus,
+  });
+  const hh01Ids = findingIds(resHh01Overdue);
+  assert(
+    resHh01Overdue.overallTier === TIERS.TIER_3_HARD_BLOCK && hh01Ids.includes('HH_THIRTY_DAY_REASSESSMENT'),
+    `HH-01 header ("30-day PT reassessment period") falsely suppressed HH_THIRTY_DAY_REASSESSMENT; got Tier ${resHh01Overdue.overallTier}: [${hh01Ids.join(', ')}]`
+  );
+  assert(resHh01Overdue.fhirValidation.valid, `HH-01 overdue FHIR invalid: ${resHh01Overdue.fhirValidation.errors.join('; ')}`);
+
+  // Positive controls: genuine completed reassessments (including with trailing "Next ... due") still suppress HH_THIRTY_DAY_REASSESSMENT cleanly
+  for (const [label, completedPhrase] of [
+    ['30-day PT reassessment completed', '30-day PT reassessment completed today by licensed PT.'],
+    ['Qualified PT 30-day functional reassessment performed', 'Qualified PT 30-day functional reassessment performed today.'],
+    ['Completed + next due', '30-day PT reassessment completed today by licensed PT. Next 30-day PT reassessment due in 30 days.'],
+  ]) {
+    const resDone = evaluateClinicalNote({
+      noteText: `${hh01.noteText}\nAssessment: ${completedPhrase}`,
+      mode: hh01.mode,
+      pocContext: { ...hh01.pocContext, daysSincePtReassessment: 35 },
+      corpus,
+    });
+    assert(
+      !findingIds(resDone).includes('HH_THIRTY_DAY_REASSESSMENT'),
+      `${label}: genuine completed reassessment was falsely flagged with HH_THIRTY_DAY_REASSESSMENT`
+    );
+  }
+
+  // Non-completed / cadence reassessment phrases must still fire HH_THIRTY_DAY_REASSESSMENT
+  for (const [label, nonDoneNote] of [
+    ['not yet completed', `${hh01.noteText}\nAssessment: PT has not yet completed 30-day PT reassessment.`],
+    ['colon Day 12 of 30', hh01.noteText.replace('Day 12 of 30-day PT reassessment period.', '30-day PT reassessment: Day 12 of 30.')],
+    ['scheduled for next week', hh01.noteText.replace('Day 12 of 30-day PT reassessment period.', '30-day PT reassessment scheduled for next week.')],
+  ]) {
+    const resStillOverdue = evaluateClinicalNote({
+      noteText: nonDoneNote,
+      mode: hh01.mode,
+      pocContext: { ...hh01.pocContext, daysSincePtReassessment: 35 },
+      corpus,
+    });
+    assert(
+      findingIds(resStillOverdue).includes('HH_THIRTY_DAY_REASSESSMENT'),
+      `${label}: non-completed reassessment phrase falsely suppressed HH_THIRTY_DAY_REASSESSMENT`
+    );
+  }
+
+  // 2. Negated taxing effort ("without assistance or taxing effort") must be rejected as Criteria 2 and fire HH_NON_HOMEBOUND
+  const nonHbNote =
+    'HOME HEALTH PT VISIT — Day 10 of 30-day PT reassessment period.\n' +
+    'Subjective: Patient walks outside without assistance or taxing effort.\n' +
+    'Objective: Bilateral knee active flexion 112 deg.\n' +
+    'Skilled Interventions: Progressed dynamic standing balance with tactile cueing for posterior weight shift.';
+  const resNegTaxing = evaluateClinicalNote({
+    noteText: nonHbNote,
+    mode: MODES.HOME_HEALTH_OASIS,
+    pocContext: DEFAULT_HH_POC,
+    corpus,
+    extractionOverride: {
+      tool: 'extract_clinical_bundle',
+      mode: 'home_health_oasis',
+      extracted_side: 'bilateral',
+      stated_rom: [
+        { joint: 'Bilateral knee active flexion', degrees: 112, source_quote: 'Bilateral knee active flexion 112 deg' },
+      ],
+      timed_cpt_minutes: [],
+      visits_since_progress_note: null,
+      days_since_pt_reassessment: 10,
+      homebound_evidence: {
+        criteria_1_span: null,
+        criteria_2_span: 'without assistance or taxing effort',
+        contradiction_span: null,
+      },
+      skilled_cue_spans: ['Progressed dynamic standing balance with tactile cueing for posterior weight shift'],
+      proposed_interventions: [],
+      red_flag_spans: [],
+      cited_chunk_ids: ['CMS-HH-7-30'],
+      abstain: false,
+      abstain_reason: null,
+    },
+  });
+  assert(
+    resNegTaxing.grounding.verifiedHomebound.criteria_2_span === null,
+    `Negated taxing effort leaked into verifiedHomebound.criteria_2_span: ${JSON.stringify(resNegTaxing.grounding.verifiedHomebound)}`
+  );
+  assert(
+    findingIds(resNegTaxing).includes('HH_NON_HOMEBOUND') && resNegTaxing.overallTier === TIERS.TIER_3_HARD_BLOCK,
+    `Expected Tier 3 HH_NON_HOMEBOUND on "without assistance or taxing effort"; got Tier ${resNegTaxing.overallTier}: [${findingIds(resNegTaxing).join(', ')}]`
+  );
+
+  // Slash variant ("without considerable/taxing effort") is also rejected as Criteria 2
+  const resSlashTaxing = evaluateClinicalNote({
+    noteText: nonHbNote.replace('without assistance or taxing effort', 'without considerable/taxing effort'),
+    mode: MODES.HOME_HEALTH_OASIS,
+    pocContext: DEFAULT_HH_POC,
+    corpus,
+    extractionOverride: {
+      tool: 'extract_clinical_bundle',
+      mode: 'home_health_oasis',
+      extracted_side: 'bilateral',
+      stated_rom: [
+        { joint: 'Bilateral knee active flexion', degrees: 112, source_quote: 'Bilateral knee active flexion 112 deg' },
+      ],
+      timed_cpt_minutes: [],
+      visits_since_progress_note: null,
+      days_since_pt_reassessment: 10,
+      homebound_evidence: {
+        criteria_1_span: null,
+        criteria_2_span: 'without considerable/taxing effort',
+        contradiction_span: null,
+      },
+      skilled_cue_spans: ['Progressed dynamic standing balance with tactile cueing for posterior weight shift'],
+      proposed_interventions: [],
+      red_flag_spans: [],
+      cited_chunk_ids: ['CMS-HH-7-30'],
+      abstain: false,
+      abstain_reason: null,
+    },
+  });
+  assert(
+    resSlashTaxing.grounding.verifiedHomebound.criteria_2_span === null &&
+      findingIds(resSlashTaxing).includes('HH_NON_HOMEBOUND'),
+    `Slash negated taxing effort leaked or missed HH_NON_HOMEBOUND: ${JSON.stringify(resSlashTaxing.grounding.verifiedHomebound)}`
+  );
+
+  // Comma-list & post-target "with" negated taxing effort variants must also be rejected as Criteria 2 & flagged as contradictions
+  for (const [phrase, llmSpan] of [
+    ['without walker, assistance, or taxing effort', 'without walker, assistance, or taxing effort'],
+    ['without taxing effort with family', 'without taxing effort'],
+  ]) {
+    const resVar = evaluateClinicalNote({
+      noteText: nonHbNote.replace('without assistance or taxing effort', phrase),
+      mode: MODES.HOME_HEALTH_OASIS,
+      pocContext: DEFAULT_HH_POC,
+      corpus,
+      extractionOverride: {
+        tool: 'extract_clinical_bundle',
+        mode: 'home_health_oasis',
+        extracted_side: 'bilateral',
+        stated_rom: [
+          { joint: 'Bilateral knee active flexion', degrees: 112, source_quote: 'Bilateral knee active flexion 112 deg' },
+        ],
+        timed_cpt_minutes: [],
+        visits_since_progress_note: null,
+        days_since_pt_reassessment: 10,
+        homebound_evidence: {
+          criteria_1_span: null,
+          criteria_2_span: llmSpan,
+          contradiction_span: null,
+        },
+        skilled_cue_spans: ['Progressed dynamic standing balance with tactile cueing for posterior weight shift'],
+        proposed_interventions: [],
+        red_flag_spans: [],
+        cited_chunk_ids: ['CMS-HH-7-30'],
+        abstain: false,
+        abstain_reason: null,
+      },
+    });
+    assert(
+      resVar.grounding.verifiedHomebound.criteria_2_span === null &&
+        Boolean(resVar.grounding.verifiedHomebound.contradiction_span) &&
+        findingIds(resVar).includes('HH_NON_HOMEBOUND'),
+      `Negated taxing variant "${phrase}" leaked or missed contradiction: ${JSON.stringify(resVar.grounding.verifiedHomebound)}`
+    );
+  }
+
+  // Negative controls: double-negation valid C2 (incl. adverb "safely") & non-effort "considerable" must NOT trigger HH_NON_HOMEBOUND
+  for (const validC2Line of [
+    'Patient requires a front-wheeled walker to exit home and is unable to leave home without considerable and taxing effort.',
+    'Patient requires a front-wheeled walker and cannot safely leave home without considerable and taxing effort.',
+  ]) {
+    const validDoubleNegRes = evalHh(
+      'HOME HEALTH PT VISIT — Day 10 of episode.\n' +
+        `Homebound Status: ${validC2Line}\n` +
+        'Objective: No fever, considerable edema in lower extremities. Bilateral knee active flexion 108 deg.\n' +
+        'Skilled Interventions: Progressed dynamic standing balance with tactile cueing for posterior weight shift.'
+    );
+    assert(
+      !findingIds(validDoubleNegRes).includes('HH_NON_HOMEBOUND') &&
+        validDoubleNegRes.grounding.verifiedHomebound.contradiction_span === null &&
+        validDoubleNegRes.grounding.verifiedHomebound.criteria_2_span !== null,
+      `Valid double-negation C2 ("${validC2Line}") falsely triggered HH_NON_HOMEBOUND: ${JSON.stringify(validDoubleNegRes.grounding.verifiedHomebound)}`
+    );
+  }
+});
+
+await runTest('55. Live Worker ROM polish: bilateral extension omits LOINC consistently & OP-04 null-degree signed quote recovers -5 deg without recovering goals/ranges', () => {
+  // 1. Bilateral extracted_side='bilateral' with side-less { joint: 'knee', degrees: 0, source_quote: 'extension 0 deg' } omits Active ROM LOINC consistently
+  const hh02 = getSyntheticCase('HH-02');
+  const resBilateral = evaluateClinicalNote({
+    noteText: hh02.noteText,
+    mode: hh02.mode,
+    pocContext: hh02.pocContext,
+    corpus,
+    extractionOverride: {
+      tool: 'extract_clinical_bundle',
+      mode: 'home_health_oasis',
+      extracted_side: 'bilateral',
+      stated_rom: [
+        { joint: 'knee', degrees: 115, source_quote: 'Bilateral knee active flexion 115 deg' },
+        { joint: 'knee', degrees: 0, source_quote: 'extension 0 deg' },
+        { joint: 'knee', side: 'BLE', degrees: 0, source_quote: 'extension 0 deg' },
+      ],
+      timed_cpt_minutes: [],
+      visits_since_progress_note: null,
+      days_since_pt_reassessment: 18,
+      homebound_evidence: { criteria_1_span: null, criteria_2_span: null, contradiction_span: null },
+      skilled_cue_spans: [],
+      proposed_interventions: [],
+      red_flag_spans: [],
+      cited_chunk_ids: ['CMS-HH-7-30'],
+      abstain: false,
+      abstain_reason: null,
+    },
+  });
+  assert(resBilateral.fhirValidation.valid, `Bilateral HH-02 FHIR invalid: ${resBilateral.fhirValidation.errors.join('; ')}`);
+  const bilatObs = getFhirResources(resBilateral, 'Observation');
+  const obsFlex = bilatObs.find((o) => o.valueQuantity?.value === 115);
+  const obsExts = bilatObs.filter((o) => o.valueQuantity?.value === 0);
+  assert(Boolean(obsFlex) && obsExts.length === 2, `Expected bilateral ROM Observations (115 and 2x 0), got ${JSON.stringify(bilatObs.map((o) => ({ id: o.id, v: o.valueQuantity?.value })))}`);
+  assert(
+    obsFlex.code?.coding === undefined && obsExts.every((o) => o.code?.coding === undefined),
+    `Bilateral ROM observations must consistently omit Active ROM LOINC coding; got flex=${JSON.stringify(obsFlex.code)}, exts=${JSON.stringify(obsExts.map((o) => o.code))}`
+  );
+
+  // 2. OP-04 with LLM { joint: 'knee', degrees: null, source_quote: 'extension -5 deg' } recovers -5 into verifiedRom + FHIR Observation (-5 deg)
+  const op04 = getSyntheticCase('OP-04');
+  const resOp04Recover = evaluateClinicalNote({
+    noteText: op04.noteText,
+    mode: op04.mode,
+    pocContext: op04.pocContext,
+    corpus,
+    extractionOverride: {
+      tool: 'extract_clinical_bundle',
+      mode: 'outpatient_ortho',
+      extracted_side: 'R',
+      stated_rom: [
+        { joint: 'knee', degrees: 88, source_quote: 'Right knee active flexion 88 deg' },
+        { joint: 'knee', degrees: null, source_quote: 'extension -5 deg' },
+      ],
+      timed_cpt_minutes: [],
+      visits_since_progress_note: 3,
+      homebound_evidence: { criteria_1_span: null, criteria_2_span: null, contradiction_span: null },
+      skilled_cue_spans: ['elevated limb in neutral alignment'],
+      proposed_interventions: [],
+      red_flag_spans: ['acute unilateral left calf swelling, warmth, and tenderness to palpation'],
+      cited_chunk_ids: ['APTA-VTE-2022'],
+      abstain: false,
+      abstain_reason: null,
+    },
+  });
+  assert(resOp04Recover.fhirValidation.valid, `OP-04 recovered ROM FHIR invalid: ${resOp04Recover.fhirValidation.errors.join('; ')}`);
+  const recoveredEntry = (resOp04Recover.grounding.verifiedRom || []).find(
+    (r) => r.grounded === true && r.degrees === -5 && r.source_quote === 'extension -5 deg'
+  );
+  assert(
+    Boolean(recoveredEntry) && recoveredEntry.displayValue === '-5°',
+    `Expected -5 deg recovered in verifiedRom for OP-04; got ${JSON.stringify(resOp04Recover.grounding.verifiedRom)}`
+  );
+  const obsNeg5 = getFhirResources(resOp04Recover, 'Observation').find(
+    (o) => o.valueQuantity?.value === -5 && o.valueQuantity?.code === 'deg'
+  );
+  assert(
+    Boolean(obsNeg5),
+    `Expected FHIR Observation with valueQuantity -5 deg for OP-04; got ${JSON.stringify(getFhirResources(resOp04Recover, 'Observation'))}`
+  );
+  assert(
+    !findingIds(resOp04Recover).includes('UNSTATED_ROM_PLACEHOLDER') &&
+      !findingIds(resOp04Recover).includes('UNGROUNDED_CLINICAL_DATA'),
+    `Recovered OP-04 ROM must not trigger UNSTATED_ROM_PLACEHOLDER or UNGROUNDED_CLINICAL_DATA: [${findingIds(resOp04Recover).join(', ')}]`
+  );
+
+  // 3. Guardrails: OP-01 goal quote ("115 deg knee flexion goal") and range quote ("0-110 deg") are NOT recovered or flagged; OP-02 deferred still flags
+  const op01 = getSyntheticCase('OP-01');
+  const resOp01Goal = evaluateClinicalNote({
+    noteText: op01.noteText,
+    mode: op01.mode,
+    pocContext: op01.pocContext,
+    corpus,
+    extractionOverride: {
+      tool: 'extract_clinical_bundle',
+      mode: 'outpatient_ortho',
+      extracted_side: 'R',
+      stated_rom: [
+        { joint: 'Right knee active flexion', degrees: 105, source_quote: 'Right knee active flexion 105 deg' },
+        { joint: 'Right knee active extension', degrees: -3, source_quote: 'active extension -3 deg' },
+        { joint: 'Right knee flexion', degrees: null, source_quote: '115 deg knee flexion goal' },
+      ],
+      timed_cpt_minutes: [
+        { code: '97110', minutes: 23, source_quote: '23 min 97110' },
+        { code: '97140', minutes: 15, source_quote: '15 min 97140' },
+        { code: '97112', minutes: 15, source_quote: '15 min 97112' },
+      ],
+      visits_since_progress_note: 4,
+      homebound_evidence: { criteria_1_span: null, criteria_2_span: null, contradiction_span: null },
+      skilled_cue_spans: ['tactile cueing for quadriceps activation'],
+      proposed_interventions: ['Continue skilled PT 2x/week.'],
+      red_flag_spans: [],
+      cited_chunk_ids: ['CMS-8MIN-5-20', 'APTA-TKA-2020'],
+      abstain: false,
+      abstain_reason: null,
+    },
+  });
+  assert(
+    resOp01Goal.overallTier === TIERS.TIER_1_AUTO_DRAFT &&
+      !findingIds(resOp01Goal).includes('UNSTATED_ROM_PLACEHOLDER') &&
+      !(resOp01Goal.grounding.verifiedRom || []).some((r) => r.degrees === 115) &&
+      !getFhirResources(resOp01Goal, 'Observation').some((o) => o.valueQuantity?.value === 115),
+    `OP-01 goal quote must NOT be recovered or flagged; tier=${resOp01Goal.overallTier}, rom=${JSON.stringify(resOp01Goal.grounding.verifiedRom)}`
+  );
+
+  const resRangeNull = evaluateClinicalNote({
+    noteText:
+      'Objective: Vitals: Temp 101 deg F. Right ankle AROM 0-40 deg. Right knee AROM 0-110 deg, extension -5 deg (vs L knee flexion 135 deg). ' +
+      'Skilled Interventions: Provided tactile cueing to reduce 3 deg terminal extension lag. Completed 15 min 97110 therapeutic exercise.',
+    mode: MODES.OUTPATIENT_ORTHO,
+    pocContext: DEFAULT_OP_POC,
+    corpus,
+    extractionOverride: {
+      tool: 'extract_clinical_bundle',
+      mode: 'outpatient_ortho',
+      extracted_side: 'R',
+      stated_rom: [
+        { joint: 'knee', degrees: null, source_quote: '0-110 deg' },
+        { joint: 'ankle', degrees: null, source_quote: '-40 deg' },
+        { joint: 'knee', degrees: null, source_quote: '5 deg' },
+        { joint: 'knee', degrees: null, source_quote: 'Temp 101 deg F' },
+        { joint: 'knee', degrees: null, source_quote: '3 deg terminal extension' },
+        { joint: 'knee', degrees: null, source_quote: 'L knee flexion 135 deg)' },
+      ],
+      timed_cpt_minutes: [{ code: '97110', minutes: 15, source_quote: '15 min 97110' }],
+      visits_since_progress_note: 3,
+      homebound_evidence: { criteria_1_span: null, criteria_2_span: null, contradiction_span: null },
+      skilled_cue_spans: ['tactile cueing'],
+      proposed_interventions: [],
+      red_flag_spans: [],
+      cited_chunk_ids: ['CMS-8MIN-5-20'],
+      abstain: false,
+      abstain_reason: null,
+    },
+  });
+  assert(
+    (resRangeNull.grounding.verifiedRom || []).length === 0 &&
+      !findingIds(resRangeNull).includes('UNSTATED_ROM_PLACEHOLDER'),
+    `Range/temp/lag/contralateral quotes with degrees:null must NOT be recovered as single ROM degrees: ${JSON.stringify(resRangeNull.grounding.verifiedRom)}`
+  );
+
+  const op02 = getSyntheticCase('OP-02');
+  const resOp02Deferred = evaluateClinicalNote({
+    noteText: op02.noteText,
+    mode: op02.mode,
+    pocContext: op02.pocContext,
+    corpus,
+  });
+  assert(
+    findingIds(resOp02Deferred).includes('UNSTATED_ROM_PLACEHOLDER'),
+    `OP-02 deferred ROM must still trigger UNSTATED_ROM_PLACEHOLDER; got [${findingIds(resOp02Deferred).join(', ')}]`
+  );
 });
 
 console.log(`\nFREE-TEXT RESILIENCE SUITE SUMMARY: ${passed}/${passed + failed} passed.`);

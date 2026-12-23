@@ -199,6 +199,10 @@ a:focus-visible {
   text-decoration: none;
 }
 
+[data-theme="dark"] .skip-link {
+  color: #072B28;
+}
+
 .skip-link:focus {
   left: 12px;
 }
@@ -241,6 +245,7 @@ a:focus-visible {
   #tryHallucinationBtn,
   .hallucination-alert,
   .finding-redact-btn,
+  #newBlankNoteBtn,
   #resetSampleBtn,
   #pocEditBtn {
     display: none !important;

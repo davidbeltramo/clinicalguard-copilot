@@ -388,11 +388,17 @@ export const CLINICAL_NAME_PHRASE_EXCLUSIONS = new Set([
   'tinetti balance',
 ]);
 
+// Allowlisted public clinical guideline & standard terminology domains (including UCUM/CPT URIs in FHIR-R4-MIN)
 const ALLOWED_PUBLIC_GUIDELINE_DOMAINS = Object.freeze([
   'cms.gov',
   'apta.org',
   'hl7.org',
   'orthoinfo.aaos.org',
+  'aaos.org',
+  'unitsofmeasure.org',
+  'ama-assn.org',
+  'loinc.org',
+  'snomed.info',
 ]);
 
 // Non-patient label words immediately preceding "Name:" that refer to templates/providers
@@ -546,7 +552,7 @@ const DOB_RE = new RegExp(
 
 // 7. Service / clinical event dates (labeled + narrative "on MM/DD/YYYY" / "on MM/DD/YY" / "on Month DD, YYYY")
 const SERVICE_DATE_LABELED_RE = new RegExp(
-  `\\b(?:DOS|DOI|Date[ \\t]{1,2}of[ \\t]{1,2}(?:Service|Surgery|Injury|Admission|Discharge|Eval(?:uation)?|Onset)|(?:Surgery|Op(?:erative)?|Procedure|Admission|Discharge|D\\/C|SOC|Eval(?:uation)?|Re-?eval(?:uation)?|Visit|Injury|Onset)(?:[ \\t]{1,2}Date)?|(?:Admitted|Discharged|Seen|Evaluated|Operated|Injured)(?:[ \\t]{1,2}on)?)[ \\t]{0,3}[:#-]?[ \\t]{0,3}${DATE_VALUE_SRC}\\b`,
+  `\\b(?:(?:DOS|DOI|Date[ \\t]{1,2}of[ \\t]{1,2}(?:Service|Visit|Surgery|Injury|Admission|Discharge|Eval(?:uation)?|Onset)|(?:Surgery|Op(?:erative)?|Procedure|Admission|Discharge|D\\/C|SOC|Eval(?:uation)?|Re-?eval(?:uation)?|Visit|Injury|Onset)(?:[ \\t]{1,2}Date)?|(?:Admitted|Discharged|Seen|Evaluated|Operated|Injured)(?:[ \\t]{1,2}on)?)[ \\t]{0,3}[:#-]?[ \\t]{0,3}|Date[ \\t]{0,3}[:#-][ \\t]{0,3}|(?<!\\b(?:to|out[ \\t]{1,2}of)[ \\t]{1,2})Date[ \\t]{1,2}|Date[ \\t]{1,2}(?!\\d{1,2}-\\d{1,2}-\\d{2}\\b))${DATE_VALUE_SRC}\\b`,
   'gi'
 );
 const SERVICE_DATE_NARRATIVE_RE = new RegExp(
@@ -620,6 +626,58 @@ const PATIENT_NAME_RE = new RegExp(
   `\\b(${PATIENT_LABEL_SRC})(${PATIENT_NAME_CANDIDATE_SRC})(?![\\p{L}\\p{N}:])`,
   'gu'
 );
+
+const CLINICIAN_CREDENTIAL_SRC =
+  '(?:' +
+  'DPT|D\\.P\\.T\\.|' +
+  'PTA|P\\.T\\.A\\.|' +
+  'PT|P\\.T\\.|' +
+  'OTR(?:\\/L)?|O\\.T\\.R\\.(?:\\/L)?|' +
+  'COTA|C\\.O\\.T\\.A\\.|' +
+  'OT|O\\.T\\.|' +
+  'CCC-SLP|SLP|S\\.L\\.P\\.|' +
+  'MD|M\\.D\\.|' +
+  'DO|D\\.O\\.|' +
+  'NP|N\\.P\\.|' +
+  'PA-C|P\\.A\\.-C|' +
+  'RN|R\\.N\\.|' +
+  'OCS|O\\.C\\.S\\.|' +
+  'SCS|S\\.C\\.S\\.|' +
+  'NCS|N\\.C\\.S\\.|' +
+  'GCS|G\\.C\\.S\\.|' +
+  'PCS|P\\.C\\.S\\.|' +
+  'ATC|A\\.T\\.C\\.|' +
+  'CSCS|C\\.S\\.C\\.S\\.' +
+  ')';
+const CLINICIAN_EXTRA_CRED_SRC =
+  '(?:FAAOMPT|COMT|CHT|CLT|MTC|FAPTA|MSPT|MPT|BSPT|DSc|PhD|Ph\\.D\\.|EdD|BSN|MSN|APRN|FNP|LMT|MHA|MBA)';
+const CLINICIAN_CRED_CHAIN_OPT_SRC = `(?:(?:,[ \\t]{0,2}|[ \\t]?\\/[ \\t]?)(?:${CLINICIAN_CREDENTIAL_SRC}|${CLINICIAN_EXTRA_CRED_SRC})){0,5}`;
+const CLINICIAN_CRED_END_SRC =
+  '(?:' +
+  '[ \\t]*(?:$|[\\r\\n|;)\\]}])' +
+  '|' +
+  '(?<=\\.)[ \\t]+' +
+  '|' +
+  '\\.(?=[ \\t]*(?:$|[\\r\\n|;)\\]},]|[ \\t]+))' +
+  '|' +
+  '[ \\t]{1,2}(?:[-–—(#]|NPI\\b|Lic(?:ense)?\\b|Signed\\b|signed\\b)' +
+  '|' +
+  ',[ \\t]{0,2}(?:$|[\\r\\n|;)\\]}]|NPI\\b|Lic(?:ense)?\\b|#|Signed\\b|signed\\b)' +
+  ')';
+const CLINICIAN_CREDENTIAL_AFTER_RE = new RegExp(
+  `^(?:,[ \\t]{0,2}(?:Jr\\.?|Sr\\.?|II|III|IV))?(?:,[ \\t]{0,2}|[ \\t]{1,2})${CLINICIAN_CREDENTIAL_SRC}${CLINICIAN_CRED_CHAIN_OPT_SRC}(?![A-Za-z0-9-:])${CLINICIAN_CRED_END_SRC}`
+);
+const CLINICIAN_CREDENTIAL_TAIL_AFTER_RE = new RegExp(
+  `^${CLINICIAN_CRED_CHAIN_OPT_SRC}(?![A-Za-z0-9-:])${CLINICIAN_CRED_END_SRC}`
+);
+const CLINICIAN_CREDENTIAL_TAIL_COMMA_RE = new RegExp(
+  `,[ \\t]{1,2}${CLINICIAN_CREDENTIAL_SRC}$`
+);
+const CLINICIAN_CREDENTIAL_TAIL_SPACE_RE = new RegExp(
+  `[ \\t]{1,2}[^ \\t,]{1,64}[ \\t]{1,2}${CLINICIAN_CREDENTIAL_SRC}$`
+);
+const CLINICIAN_UNAMBIGUOUS_TAIL_RE =
+  /[ \t]{1,2}(?:DPT|PTA|OTR|COTA|SLP|CCC-SLP|PA-C|OCS|SCS|NCS|GCS|PCS|ATC|CSCS)$/;
 
 // 12. Caregiver / Family / Honorific Names (excludes Dr., MS, MR, and clinical assist phrases)
 const HONORIFIC_NAME_RE = new RegExp(
@@ -891,6 +949,24 @@ export function scanAndRedactPhi(text) {
           return fullMatch;
         }
       }
+      // Skip clinician signature lines like "PT: David Beltramo, DPT" (short PT: label + clinical credentials)
+      if (/^pt[ \t]{0,3}:$/i.test(label.trim())) {
+        const after = str.slice(offset + fullMatch.length, offset + fullMatch.length + 80);
+        if (CLINICIAN_CREDENTIAL_AFTER_RE.test(after)) {
+          return fullMatch;
+        }
+        const hasTailCred =
+          CLINICIAN_CREDENTIAL_TAIL_COMMA_RE.test(candidateName) ||
+          (CLINICIAN_CREDENTIAL_TAIL_SPACE_RE.test(candidateName) &&
+            (/\p{Ll}/u.test(candidateName) || CLINICIAN_UNAMBIGUOUS_TAIL_RE.test(candidateName)));
+        if (hasTailCred) {
+          const tailAfter =
+            candidateName.endsWith('OTR') && after.startsWith('/L') ? after.slice(2) : after;
+          if (CLINICIAN_CREDENTIAL_TAIL_AFTER_RE.test(tailAfter)) {
+            return fullMatch;
+          }
+        }
+      }
       const nameWithoutHonorific = candidateName.replace(/^(?:Mr|Mrs|Ms|Miss)\.?\s+/, '');
       if (isNonPhiLabel(nameWithoutHonorific)) {
         return fullMatch;
@@ -966,33 +1042,33 @@ export function scanPocContext(pocContext) {
   }
 
   const findings = [];
-  const redactedPocContext = { ...pocContext };
 
-  const scanStringValue = (value) => {
-    const res = scanAndRedactPhi(value);
-    if (res.hasPhi) {
-      findings.push(...res.findings);
+  const scanNested = (val, depth = 0) => {
+    if (depth > 4 || val == null) return val;
+    if (typeof val === 'string') {
+      const res = scanAndRedactPhi(val);
+      if (res.hasPhi) findings.push(...res.findings);
+      return res.redactedText;
     }
-    return res.redactedText;
+    if (Array.isArray(val)) {
+      return val.map((item) => scanNested(item, depth + 1));
+    }
+    if (typeof val === 'object') {
+      const copy = {};
+      for (const [k, v] of Object.entries(val)) {
+        copy[k] = scanNested(v, depth + 1);
+      }
+      return copy;
+    }
+    return val;
   };
 
-  if (typeof pocContext.diagnosis === 'string') {
-    redactedPocContext.diagnosis = scanStringValue(pocContext.diagnosis);
-  }
-
-  if (Array.isArray(pocContext.activePrecautions)) {
-    redactedPocContext.activePrecautions = pocContext.activePrecautions.map((item) =>
-      typeof item === 'string' ? scanStringValue(item) : item
-    );
-  }
-
-  // Defensively scan any additional custom string fields without altering safe enum/numeric metadata
+  const redactedPocContext = {};
   for (const [key, value] of Object.entries(pocContext)) {
-    if (key === 'diagnosis' || key === 'activePrecautions' || key === 'treatedSide') {
-      continue;
-    }
-    if (typeof value === 'string') {
-      redactedPocContext[key] = scanStringValue(value);
+    if (typeof value === 'string' || (value && typeof value === 'object')) {
+      redactedPocContext[key] = scanNested(value, 0);
+    } else {
+      redactedPocContext[key] = value;
     }
   }
 

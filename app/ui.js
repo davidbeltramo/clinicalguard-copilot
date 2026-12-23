@@ -64,8 +64,8 @@ const BLANK_SANDBOX_STARTERS = Object.freeze([
   },
   {
     id: 'tha_auto_dx',
-    title: '120° Posterior THA (Auto from Dx)',
-    desc: 'Auto-enforces Posterior THA precautions from Diagnosis with empty chips',
+    title: 'Multi-Alert Stress Test (THA + DVT + Rx)',
+    desc: 'Auto-enforces Posterior THA from Dx alongside natural DVT red flag and out-of-scope Rx',
     mode: MODES.OUTPATIENT_ORTHO,
     pocContext: {
       treatedSide: 'R',
@@ -106,6 +106,51 @@ const BLANK_SANDBOX_STARTERS = Object.freeze([
     },
     noteText:
       'Surgery 03/15/2026 s/p R TKA POD 14. Callback 503/555-0199.\nL knee flexion 95 deg. 97110 for 15 min with verbal cueing.',
+  },
+  {
+    id: 'hh_homebound_conflict',
+    title: 'Non-Homebound Driving + G0151',
+    desc: 'Flags independent driving contradiction alongside Part A G0151 minutes',
+    mode: MODES.HOME_HEALTH_OASIS,
+    pocContext: {
+      treatedSide: 'bilateral',
+      visitsSinceProgressNote: 4,
+      daysSincePtReassessment: 16,
+      activePrecautions: ['fall_precautions'],
+      diagnosis: 'Generalized weakness and gait unsteadiness (ICD-10: M62.81)',
+    },
+    noteText:
+      'Home Health PT visit (Day 16). Patient uses rolling walker outdoors but drove herself to Walmart for groceries and ran errands independently twice this week. Provided tactile cueing for gait pacing and dynamic standing balance. G0151 for 45 min.',
+  },
+  {
+    id: 'hh_reassess_jimmo',
+    title: 'Day-32 Overdue Reassess + Jimmo',
+    desc: 'Triggers 30-day PT reassessment gate with skilled Jimmo maintenance cues',
+    mode: MODES.HOME_HEALTH_OASIS,
+    pocContext: {
+      treatedSide: 'bilateral',
+      visitsSinceProgressNote: 6,
+      daysSincePtReassessment: 32,
+      activePrecautions: ['fall_precautions'],
+      diagnosis: 'Parkinson disease with progressive gait freezing and fall risk (ICD-10: G20.A1)',
+    },
+    noteText:
+      'Home Health PT skilled maintenance visit (Day 32 since last PT reassessment). Patient requires front-wheeled rolling walker and spouse stand-by assist; leaving home requires considerable and taxing effort. Delivered skilled amplitude verbal and tactile cueing to prevent functional decline and maintain safe hallway transfers per Jimmo maintenance standard. G0151 - 30 min.',
+  },
+  {
+    id: 'hh_clean_homebound',
+    title: 'Clean Homebound Post-Fall Visit',
+    desc: 'Ready-to-sign Part A visit with C1/C2 homebound, skilled cues & G0151',
+    mode: MODES.HOME_HEALTH_OASIS,
+    pocContext: {
+      treatedSide: 'bilateral',
+      visitsSinceProgressNote: 3,
+      daysSincePtReassessment: 11,
+      activePrecautions: ['fall_precautions'],
+      diagnosis: 'Post-fall deconditioning and balance impairment (ICD-10: R26.89)',
+    },
+    noteText:
+      'Home Health PT skilled visit (Day 11 of 30-day reassessment window). Homebound: Patient requires rolling walker and daughter stand-by assist on porch steps; leaving home requires considerable and taxing effort with seated rest breaks. Bilateral knee flexion 112 deg, extension 0 deg. Skilled gait progression with verbal and tactile cueing for step clearance and home throw-rug fall-hazard modification. Rev Code 0421, G0151 for 45 min.',
   },
 ]);
 
@@ -217,11 +262,13 @@ const state = {
   lastEngineLabel: 'deterministic_local',
   simulatedHallucinationActive: false,
   simulatedHallucinationMeta: null,
+  phiBlocked: false,
   caseLoadedAt: Date.now(),
   aiMode: 'offline',
   byokEndpoint: 'https://clinicalguard-copilot-api.david-beltramo.workers.dev/api/extract-clinical',
   byokKey: '',
   tieChoiceCode: null,
+  tieChoiceCodes: [],
   tier2Confirmed: false,
   lastTier2Key: '',
   lastSignoffMeta: null,
@@ -242,6 +289,7 @@ const state = {
 
 const el = {};
 let evalTimer = null;
+let pocTimer = null;
 let flashTimer = null;
 let editFocusTimer = null;
 
@@ -479,6 +527,14 @@ function formatAbstainDrawerText(reason) {
   return raw;
 }
 
+function getResolvedTieCodes(billing) {
+  if (!billing) return [];
+  if (Array.isArray(billing.resolvedTieCodes) && billing.resolvedTieCodes.length > 0) {
+    return billing.resolvedTieCodes;
+  }
+  return billing.resolvedTieCode ? [billing.resolvedTieCode] : [];
+}
+
 function formatTieMetaChip(billing) {
   if (!billing || !billing.hasTie) return '';
   const tiedCodes = Array.isArray(billing.tiedCodes) ? billing.tiedCodes : [];
@@ -491,9 +547,10 @@ function formatTieMetaChip(billing) {
     remMin !== null
       ? `tied ${remMin}-min remainder (${tiedCodes.join(', ')})`
       : `tied remainder (${tiedCodes.join(', ')})`;
+  const resolvedCodes = getResolvedTieCodes(billing);
   const resolvedSuffix =
-    billing.tieResolvedByClinician && billing.resolvedTieCode
-      ? ` · selected ${billing.resolvedTieCode}`
+    billing.tieResolvedByClinician && resolvedCodes.length > 0
+      ? ` · selected ${resolvedCodes.join(', ')}`
       : '';
   return `${billing.totalMinutes} min → ${billing.totalUnits} ${unitWord} · ${remPart}${resolvedSuffix}`;
 }
@@ -569,13 +626,20 @@ function sanitizeAuditEvent(raw) {
 
   const rawNotes = typeof raw.notes === 'string' ? raw.notes : typeof raw.rationale === 'string' ? raw.rationale : '';
 
+  const rawCaseId =
+    typeof raw.caseId === 'string' && raw.caseId.trim()
+      ? raw.caseId.trim().slice(0, 40)
+      : 'CUSTOM';
+
   return {
     id: typeof raw.id === 'string' && raw.id.trim() ? raw.id.trim().slice(0, 64) : `REV-${Date.now()}`,
     timestamp,
     caseId:
-      typeof raw.caseId === 'string' && raw.caseId.trim()
-        ? raw.caseId.trim().slice(0, 40)
-        : 'CUSTOM',
+      rawCaseId === BLANK_CASE_VALUE
+        ? 'SANDBOX'
+        : rawCaseId === CUSTOM_CASE_VALUE
+          ? 'CUSTOM'
+          : rawCaseId,
     mode,
     action,
     overallTier,
@@ -1041,6 +1105,9 @@ function updateResetButtonLabel() {
 
 function loadBlankSandbox({ mode = state.mode, openPoc = true, syncUrl = true } = {}) {
   window.clearTimeout(evalTimer);
+  evalTimer = null;
+  window.clearTimeout(pocTimer);
+  pocTimer = null;
   state.isBlankSandbox = true;
   state.caseId = BLANK_CASE_VALUE;
   state.mode = mode === MODES.HOME_HEALTH_OASIS ? MODES.HOME_HEALTH_OASIS : MODES.OUTPATIENT_ORTHO;
@@ -1055,6 +1122,7 @@ function loadBlankSandbox({ mode = state.mode, openPoc = true, syncUrl = true } 
   state.caseLoadedAt = Date.now();
   state.showAllCorpus = false;
   state.tieChoiceCode = null;
+  state.tieChoiceCodes = [];
   state.tier2Confirmed = false;
   state.lastTier2Key = '';
   state.lastSignoffMeta = null;
@@ -1088,6 +1156,9 @@ function loadSandboxStarter(starterId) {
   const starter = BLANK_SANDBOX_STARTERS.find((s) => s.id === starterId);
   if (!starter) return;
   window.clearTimeout(evalTimer);
+  evalTimer = null;
+  window.clearTimeout(pocTimer);
+  pocTimer = null;
   state.isBlankSandbox = true;
   state.caseId = BLANK_CASE_VALUE;
   state.mode = starter.mode || state.mode;
@@ -1096,6 +1167,7 @@ function loadSandboxStarter(starterId) {
   state.caseLoadedAt = Date.now();
   state.showAllCorpus = false;
   state.tieChoiceCode = null;
+  state.tieChoiceCodes = [];
   state.tier2Confirmed = false;
   state.lastTier2Key = '';
   state.lastSignoffMeta = null;
@@ -1118,6 +1190,7 @@ function loadSandboxStarter(starterId) {
   syncUrlForPack(state.mode, BLANK_CASE_VALUE);
   runEvaluation({
     useGoldenPreset: false,
+    allowRemoteWorker: true,
     statusHint: `Loaded sandbox starter: ${starter.title}`,
   });
 }
@@ -1131,6 +1204,9 @@ function loadCase(caseId) {
   const tc = state.cases.find((c) => c.id === caseId);
   if (!tc) return;
   window.clearTimeout(evalTimer);
+  evalTimer = null;
+  window.clearTimeout(pocTimer);
+  pocTimer = null;
   state.isBlankSandbox = false;
   state.caseId = tc.id;
   state.mode = tc.mode;
@@ -1139,6 +1215,7 @@ function loadCase(caseId) {
   state.caseLoadedAt = Date.now();
   state.showAllCorpus = false;
   state.tieChoiceCode = null;
+  state.tieChoiceCodes = [];
   state.tier2Confirmed = false;
   state.lastTier2Key = '';
   state.lastSignoffMeta = null;
@@ -1158,7 +1235,7 @@ function loadCase(caseId) {
   renderHallucinationBanner();
   closeOverridePanel();
   hideSignoffConfirmed();
-  runEvaluation({ useGoldenPreset: true });
+  runEvaluation({ useGoldenPreset: true, allowRemoteWorker: true });
 }
 
 /* ==================== Evaluation Pipeline (Local / Golden / BYOK) ==================== */
@@ -1245,6 +1322,7 @@ function refreshSignedFhirBundle() {
     extractionOverride: state.lastExtractionOverride,
     engineMode: state.lastEngineLabel,
     tieChoiceCode: state.tieChoiceCode,
+    tieChoiceCodes: state.tieChoiceCodes,
     signoffMeta: state.lastSignoffMeta,
   });
   state.lastEval = result;
@@ -1348,7 +1426,7 @@ function renderHallucinationBanner() {
   if (!el.hallucinationAlert) return;
   if (!state.simulatedHallucinationActive || !state.simulatedHallucinationMeta) {
     el.hallucinationAlert.classList.remove('visible');
-    if (el.tryHallucinationBtn) el.tryHallucinationBtn.hidden = false;
+    if (el.tryHallucinationBtn) el.tryHallucinationBtn.hidden = Boolean(state.phiBlocked);
     return;
   }
   const m = state.simulatedHallucinationMeta;
@@ -1370,6 +1448,8 @@ function clearSimulatedHallucination({ reevaluate = false } = {}) {
   state.simulatedHallucinationMeta = null;
   renderHallucinationBanner();
   if (reevaluate) {
+    window.clearTimeout(evalTimer);
+    evalTimer = null;
     state.lastExtractionOverride = null;
     state.lastSignoffMeta = null;
     state.tier2Confirmed = false;
@@ -1381,6 +1461,7 @@ function clearSimulatedHallucination({ reevaluate = false } = {}) {
 async function runEvaluation({
   useGoldenPreset = false,
   reuseExtraction = false,
+  allowRemoteWorker = false,
   simulatedHallucinationOverride = null,
   statusHint = null,
 } = {}) {
@@ -1423,6 +1504,12 @@ async function runEvaluation({
     if (phiPreview.blocked) {
       engineLabel = 'byok_blocked_by_phi_guard';
       footerHint = 'Outbound API blocked by local PHI guard · previewing locally';
+    } else if (!phiPreview.redactedText.trim()) {
+      engineLabel = 'deterministic_local';
+      footerHint = 'Enter a synthetic note, then click Check note for Live Worker';
+    } else if (!allowRemoteWorker) {
+      engineLabel = 'deterministic_local';
+      footerHint = 'Edited locally · click Check note to run Live Worker';
     } else if (!state.byokEndpoint.trim()) {
       engineLabel = 'deterministic_local';
       footerHint = 'No Worker URL set — checked locally ($0)';
@@ -1468,16 +1555,37 @@ async function runEvaluation({
     extractionOverride,
     engineMode: engineLabel,
     tieChoiceCode: state.tieChoiceCode,
+    tieChoiceCodes: state.tieChoiceCodes,
     signoffMeta: state.lastSignoffMeta,
   });
 
-  // Reset stale tieChoiceCode if the note's tied CPT codes changed
-  if (
-    state.tieChoiceCode &&
+  // Reset stale tie selection(s) if the note's tied CPT codes or unit count changed
+  const tiedCodes = Array.isArray(result.billing?.tiedCodes) ? result.billing.tiedCodes : [];
+  const tieUnitsNeeded = Math.max(1, Number(result.billing?.tieUnitsToAllocate) || 1);
+  const hasStaleSingle =
+    Boolean(state.tieChoiceCode) &&
+    (!result.billing?.hasTie || !tiedCodes.includes(state.tieChoiceCode) || tieUnitsNeeded > 1);
+  const validMultiCodes = state.tieChoiceCodes.filter((c) => tiedCodes.includes(c));
+  const exceedsNeeded = validMultiCodes.length > tieUnitsNeeded;
+  const hasStaleMulti =
+    state.tieChoiceCodes.length > 0 &&
     (!result.billing?.hasTie ||
-      !(result.billing.tiedCodes || []).includes(state.tieChoiceCode))
-  ) {
-    state.tieChoiceCode = null;
+      validMultiCodes.length !== state.tieChoiceCodes.length ||
+      exceedsNeeded);
+
+  if (hasStaleSingle || hasStaleMulti) {
+    if (!result.billing?.hasTie || exceedsNeeded) {
+      state.tieChoiceCode = null;
+      state.tieChoiceCodes = [];
+    } else {
+      state.tieChoiceCodes = validMultiCodes;
+      state.tieChoiceCode =
+        tieUnitsNeeded === 1
+          ? !hasStaleSingle && state.tieChoiceCode
+            ? state.tieChoiceCode
+            : validMultiCodes[0] || null
+          : null;
+    }
     result = evaluateClinicalNote({
       noteText: state.noteText,
       mode: state.mode,
@@ -1485,7 +1593,8 @@ async function runEvaluation({
       corpus: state.corpus,
       extractionOverride,
       engineMode: engineLabel,
-      tieChoiceCode: null,
+      tieChoiceCode: state.tieChoiceCode,
+      tieChoiceCodes: state.tieChoiceCodes,
       signoffMeta: state.lastSignoffMeta,
     });
   }
@@ -1524,11 +1633,15 @@ async function runEvaluation({
 /* ==================== Renderers ==================== */
 function renderPrivacyBanner(phiCheck) {
   const blocked = Boolean(phiCheck && phiCheck.blocked);
+  state.phiBlocked = blocked;
   if (!blocked) {
     el.privacyStatus.innerHTML =
       '<span class="status-dot safe" aria-hidden="true"></span><span>Synthetic Demo PHI Guard · No patterns matched</span>';
     el.phiAlert.classList.remove('visible');
     el.tryPhiBtn.hidden = false;
+    if (el.tryHallucinationBtn) {
+      el.tryHallucinationBtn.hidden = Boolean(state.simulatedHallucinationActive);
+    }
     return;
   }
 
@@ -1537,6 +1650,9 @@ function renderPrivacyBanner(phiCheck) {
   el.privacyStatus.innerHTML =
     `<span class="status-dot danger" aria-hidden="true"></span><span>Synthetic Demo PHI Guard · ${count} identifier${count === 1 ? '' : 's'} held on device</span>`;
   el.tryPhiBtn.hidden = true;
+  if (el.tryHallucinationBtn) {
+    el.tryHallucinationBtn.hidden = true;
+  }
 
   el.phiAlertTitle.textContent = `${count} PHI identifier${count === 1 ? '' : 's'} detected locally — blocked from sign-off & external calls`;
   const shown = findings.slice(0, 8);
@@ -1653,7 +1769,7 @@ function renderVerdictCard(result) {
   }
 
   if (state.mode === MODES.HOME_HEALTH_OASIS) {
-    const hb = result.extraction?.homebound_evidence || {};
+    const hb = result.grounding?.verifiedHomebound ?? result.extraction?.homebound_evidence ?? {};
     if (hb.contradiction_span) {
       metrics.push('<strong>Homebound</strong> conflict');
     } else if (hb.criteria_1_span && hb.criteria_2_span) {
@@ -1746,15 +1862,20 @@ function renderVerdictCard(result) {
     }
 
     const canApprove = tieResolved && (nonTieTier2.length === 0 || state.tier2Confirmed);
+    const tieUnitsNeeded = Math.max(1, Number(result.billing?.tieUnitsToAllocate) || 1);
     el.approveBtn.disabled = !canApprove;
     el.signoffHelper.hidden = canApprove;
     if (!canApprove) {
       if (!tieResolved && nonTieTier2.length > 0) {
         el.signoffHelper.textContent =
-          'Select a tied CPT code below and confirm the Tier 2 review checkbox';
+          tieUnitsNeeded > 1
+            ? `Select ${tieUnitsNeeded} tied CPT codes below and confirm the Tier 2 review checkbox`
+            : 'Select a tied CPT code below and confirm the Tier 2 review checkbox';
       } else if (!tieResolved) {
         el.signoffHelper.textContent =
-          'Select which tied CPT code receives the remaining unit before signing';
+          tieUnitsNeeded > 1
+            ? `Select ${tieUnitsNeeded} tied CPT codes to receive the remaining units before signing`
+            : 'Select which tied CPT code receives the remaining unit before signing';
       } else {
         el.signoffHelper.textContent =
           'Check the Tier 2 confirmation box above to enable sign-off';
@@ -1772,8 +1893,42 @@ function renderVerdictCard(result) {
   el.signoffHelper.hidden = true;
 }
 
-function renderTieRadioSelector(tiedCodes, selectedCode, groupName) {
+function renderTieRadioSelector(tiedCodes, selectedCodes, groupName, tieUnitsNeeded = 1) {
   if (!Array.isArray(tiedCodes) || tiedCodes.length === 0) return '';
+  const unitsNeeded = Math.max(1, Number(tieUnitsNeeded) || 1);
+  const selectedList = Array.isArray(selectedCodes)
+    ? selectedCodes.filter((c) => tiedCodes.includes(c))
+    : selectedCodes && tiedCodes.includes(selectedCodes)
+      ? [selectedCodes]
+      : [];
+  const selectedSet = new Set(selectedList);
+
+  if (unitsNeeded > 1) {
+    const atLimit = selectedSet.size >= unitsNeeded;
+    const optionsHtml = tiedCodes
+      .map((code) => {
+        const checked = selectedSet.has(code);
+        const disabled = !checked && atLimit;
+        const desc = CPT_DESCRIPTIONS[code] || 'Timed PT Service';
+        return `
+          <label class="tie-radio-opt${checked ? ' selected' : ''}${disabled ? ' is-disabled' : ''}">
+            <input type="checkbox" name="${escapeHtml(groupName)}" value="${escapeHtml(code)}" data-tie-choice="${escapeHtml(code)}" data-tie-multi="true" data-tie-max="${unitsNeeded}"${checked ? ' checked' : ''}${disabled ? ' disabled' : ''}>
+            <span class="mono-code">${escapeHtml(code)}</span>
+            <span class="tie-radio-desc">${escapeHtml(desc)}</span>
+          </label>
+        `;
+      })
+      .join('');
+
+    return `
+      <fieldset class="tie-selector" role="group" aria-label="Select ${unitsNeeded} tied CPT codes to receive remaining units">
+        <legend class="tie-selector-legend">Select ${unitsNeeded} codes to receive remaining units (${selectedSet.size}/${unitsNeeded} selected):</legend>
+        <div class="tie-radio-group">${optionsHtml}</div>
+      </fieldset>
+    `;
+  }
+
+  const selectedCode = selectedList[0] || null;
   const optionsHtml = tiedCodes
     .map((code) => {
       const checked = selectedCode === code;
@@ -1798,22 +1953,26 @@ function renderTieRadioSelector(tiedCodes, selectedCode, groupName) {
 
 function renderFindings(result) {
   if (isCalmBlankState(result)) {
-    const starterBtns = BLANK_SANDBOX_STARTERS.map(
-      (s) => `
-        <button type="button" class="sandbox-starter-btn" data-sandbox-starter="${escapeHtml(s.id)}">
-          <span class="sandbox-starter-title">${escapeHtml(s.title)}</span>
-          <span class="sandbox-starter-desc">${escapeHtml(s.desc)}</span>
-        </button>
-      `
-    ).join('');
+    const modeStarters = BLANK_SANDBOX_STARTERS.filter((s) => s.mode === state.mode);
+    const isHh = state.mode === MODES.HOME_HEALTH_OASIS;
+    const starterBtns = modeStarters
+      .map(
+        (s) => `
+          <button type="button" class="sandbox-starter-btn" data-sandbox-starter="${escapeHtml(s.id)}">
+            <span class="sandbox-starter-title">${escapeHtml(s.title)}</span>
+            <span class="sandbox-starter-desc">${escapeHtml(s.desc)}</span>
+          </button>
+        `
+      )
+      .join('');
 
     el.findingsContainer.innerHTML = `
       <div class="card sandbox-card">
         <div class="sandbox-header">
-          <h2 class="section-title">PT Sandbox · Quick-Try Stress Tests</h2>
+          <h2 class="section-title">${isHh ? 'Home Health PT Sandbox' : 'PT Sandbox'} · Quick-Try Stress Tests</h2>
           <span class="card-header-meta">100% local · zero PHI egress</span>
         </div>
-        <p class="sandbox-lead">Type any free-text synthetic PT note on the left (precautions auto-detect from Diagnosis), or load one of four realistic free-text checks:</p>
+        <p class="sandbox-lead">Type any free-text synthetic ${isHh ? 'Home Health PT' : 'PT'} note on the left (precautions auto-detect from Diagnosis), or load one of these realistic free-text checks:</p>
         <div class="sandbox-grid">${starterBtns}</div>
       </div>
     `;
@@ -1851,7 +2010,7 @@ function renderFindings(result) {
         <div class="verified-strip-cites">${citeHtml}</div>
       </div>
       <div class="scope-disclosure" id="scopeNotePanel"${state.scopeDisclosureOpen ? '' : ' hidden'}>
-        <strong>ClinicalGuard v2 Ruleset Scope:</strong> Evaluates Outpatient Ortho (Part B) &amp; Home Health PT (Part A) deterministic rule packs (12-category synthetic PHI guard, verbatim ROM/CPT grounding, CMS 8-Minute Rule / MUE / NCCI / Home Health Part A G-codes, Homebound C1/C2, 10th-visit Progress Report &amp; 30-day PT reassessment gates, arthroplasty/post-op precautions, laterality/region integrity, and high-acuity red flags). Full OASIS-E2 skip-pattern &amp; PDGM/LUPA calculators are Phase 2. Not a comprehensive diagnostic screener; independent licensed clinician judgment is always required.
+        <strong>ClinicalGuard Ruleset Scope:</strong> Evaluates Outpatient Ortho (Part B) &amp; Home Health PT (Part A) deterministic rule packs (12-category synthetic PHI guard, verbatim ROM/CPT grounding, CMS 8-Minute Rule / MUE / NCCI / Home Health Part A G-codes, Homebound C1/C2, 10th-visit Progress Report &amp; 30-day PT reassessment gates, arthroplasty/post-op precautions, laterality/region integrity, and high-acuity red flags). Full OASIS-E2 skip-pattern &amp; PDGM/LUPA calculators are Phase 2. Not a comprehensive diagnostic screener; independent licensed clinician judgment is always required.
       </div>
     `;
     return;
@@ -1902,6 +2061,14 @@ function renderFindings(result) {
       const detailText =
         f.id === 'RAG_ABSTAIN' ? formatAbstainDetail(f.detail) : f.detail;
 
+      const tieUnitsNeeded = Math.max(1, Number(result.billing?.tieUnitsToAllocate) || 1);
+      const activeTieSelection = result.billing?.tieResolvedByClinician
+        ? getResolvedTieCodes(result.billing)
+        : tieUnitsNeeded > 1
+          ? state.tieChoiceCodes
+          : state.tieChoiceCode
+            ? [state.tieChoiceCode]
+            : [];
       const tieSelectorHtml =
         f.id === 'CPT_REMAINDER_TIE' &&
         result.billing?.hasTie &&
@@ -1909,8 +2076,9 @@ function renderFindings(result) {
         result.billing.tiedCodes.length > 0
           ? renderTieRadioSelector(
               result.billing.tiedCodes,
-              result.billing.tieResolvedByClinician ? result.billing.resolvedTieCode : state.tieChoiceCode,
-              'cptTieChoiceFinding'
+              activeTieSelection,
+              'cptTieChoiceFinding',
+              tieUnitsNeeded
             )
           : '';
 
@@ -2009,7 +2177,7 @@ function renderVerifiedData(result) {
 
   // 2. Domain-specific section: Home Health vs Outpatient 8-Min Rule
   if (state.mode === MODES.HOME_HEALTH_OASIS) {
-    const hb = result.extraction?.homebound_evidence || {};
+    const hb = result.grounding?.verifiedHomebound ?? result.extraction?.homebound_evidence ?? {};
     const cues = Array.isArray(result.extraction?.skilled_cue_spans)
       ? result.extraction.skilled_cue_spans.filter((s) => typeof s === 'string' && s.trim())
       : [];
@@ -2159,11 +2327,14 @@ function renderVerifiedData(result) {
           ? `<p class="empty-inline">0 timed CPT minutes billed — exercise held pending urgent medical safety evaluation.</p>`
           : `<p class="empty-inline">No timed CPT minutes documented in this visit note.</p>`;
     } else {
+      const resolvedTieCodes = getResolvedTieCodes(billing);
+      const resolvedTieSet = new Set(resolvedTieCodes);
+      const tieUnitsNeeded = Math.max(1, Number(billing.tieUnitsToAllocate) || 1);
       const rows = billing.allocations
         .map((a) => {
           const desc = a.description || CPT_DESCRIPTIONS[a.code] || 'Timed PT Service';
           const tieBadge = a.isTied
-            ? billing.tieResolvedByClinician && billing.resolvedTieCode === a.code
+            ? resolvedTieSet.has(a.code)
               ? ' <span class="tied-tag">· Selected</span>'
               : ' <span class="tied-tag">· Tied</span>'
             : '';
@@ -2179,12 +2350,21 @@ function renderVerifiedData(result) {
         })
         .join('');
 
+      const resolvedLabel = resolvedTieCodes.join(', ');
+      const resolvedUnitsCopy =
+        resolvedTieCodes.length > 1
+          ? `${resolvedTieCodes.length} remainder units assigned (+1 each to ${escapeHtml(resolvedLabel)}; ${billing.totalUnits} total billable ${billing.totalUnits === 1 ? 'unit' : 'units'})`
+          : `+1 remainder unit assigned to ${escapeHtml(resolvedLabel)} (${billing.totalUnits} total billable ${billing.totalUnits === 1 ? 'unit' : 'units'})`;
+      const pendingProgress =
+        tieUnitsNeeded > 1 && resolvedTieCodes.length > 0
+          ? ` (${resolvedTieCodes.length}/${tieUnitsNeeded} selected)`
+          : '';
       const tieCalloutHtml = billing.hasTie
         ? `<div class="tie-callout${billing.tieResolvedByClinician ? ' is-resolved' : ''}">
             ${
               billing.tieResolvedByClinician
-                ? `<strong>Remainder tie resolved (${escapeHtml(billing.resolvedTieCode)}):</strong> +1 remainder unit assigned to ${escapeHtml(billing.resolvedTieCode)} (${billing.totalUnits} total billable ${billing.totalUnits === 1 ? 'unit' : 'units'}) · FHIR R4 Procedure updated live.`
-                : `<strong>Remainder tie (${escapeHtml((billing.tiedCodes || []).join(', '))}):</strong> Equal remainder minutes — select the receiving code in the finding card above before signing (${billing.totalUnits} total billable ${billing.totalUnits === 1 ? 'unit' : 'units'}).`
+                ? `<strong>Remainder tie resolved (${escapeHtml(resolvedLabel)}):</strong> ${resolvedUnitsCopy} · FHIR R4 Procedure updated live.`
+                : `<strong>Remainder tie (${escapeHtml((billing.tiedCodes || []).join(', '))}):</strong> Equal remainder minutes — select ${tieUnitsNeeded > 1 ? `${tieUnitsNeeded} receiving codes${pendingProgress}` : 'the receiving code'} in the finding card above before signing (${billing.totalUnits} total billable ${billing.totalUnits === 1 ? 'unit' : 'units'}).`
             }
           </div>`
         : `<p class="formula-note">floor((${billing.totalMinutes} + 7) / 15) = ${billing.totalUnits} total billable ${billing.totalUnits === 1 ? 'unit' : 'units'}</p>`;
@@ -2316,7 +2496,9 @@ function focusNoteForEditing() {
   }, 1100);
 
   el.liveCheckHint.textContent =
-    'Editing visit note — changes re-verify automatically as you type';
+    state.aiMode === 'byok'
+      ? 'Editing locally · click Check note to run Live Worker'
+      : 'Editing visit note — changes re-verify automatically as you type';
 }
 
 function recordAuditEvent(action, reason, rationale) {
@@ -2329,7 +2511,7 @@ function recordAuditEvent(action, reason, rationale) {
   const ev = {
     id: `REV-${Date.now()}`,
     timestamp: new Date().toISOString(),
-    caseId: state.caseId || 'CUSTOM',
+    caseId: state.caseId === BLANK_CASE_VALUE ? 'SANDBOX' : state.caseId || 'CUSTOM',
     mode: res ? res.mode : state.mode,
     action,
     overallTier: res ? res.overallTier : TIERS.TIER_1_AUTO_DRAFT,
@@ -2608,7 +2790,7 @@ function renderBriefDrawer() {
         <span class="brief-index">01</span>
         <h3 class="brief-block-title">60-second guided walkthrough</h3>
       </div>
-      <p class="brief-lead">Jump straight into three clinical stress tests. Everything runs deterministically in your browser with zero PHI egress.</p>
+      <p class="brief-lead">Jump straight into three clinical stress tests or the blank PT sandbox. Everything runs deterministically in your browser with zero PHI egress.</p>
       <div class="brief-jump-list">
         <button type="button" class="brief-jump-btn" data-brief-jump="OP-02">
           <span class="brief-jump-title">
@@ -2636,7 +2818,7 @@ function renderBriefDrawer() {
             <span>Blank PT Sandbox · Test with your own free text</span>
             <span class="brief-jump-arrow">Open sandbox →</span>
           </span>
-          <span class="brief-jump-desc">Start from scratch with free-text clinical notes, automatic Diagnosis-to-precaution enforcement, and four one-click adversarial stress tests.</span>
+          <span class="brief-jump-desc">Start from scratch with free-text clinical notes, automatic Diagnosis-to-precaution enforcement, and one-click Outpatient &amp; Home Health stress tests.</span>
         </button>
       </div>
       <p class="brief-tip">Next: click <strong>Try PHI check</strong> or <strong>Test hallucination catch</strong> above any visit note to watch local PHI blocking and anti-hallucination verification fire live.</p>
@@ -2651,7 +2833,7 @@ function renderBriefDrawer() {
       <ul class="brief-list">
         <li><strong>Strict extraction contract:</strong> Any LLM backend only outputs JSON matching <code>extract_clinical_bundle</code>; zero LLM arithmetic and zero autonomous clinical sign-off.</li>
         <li><strong>Auditable rule engines:</strong> Linear-time O(n) 12-category PHI guard (100% Client ↔ Worker parity), ConText negation/temporality scoping, signed verbatim ROM/CPT grounding, CMS 8-Minute Rule &amp; Home Health G-codes, 11 red-flag domains, and side-aware LOINC HL7 FHIR R4 assembly.</li>
-        <li><strong>Non-gameable CI gate:</strong> ${escapeHtml(evalBadge)} (0.0% P0 Safety FNR · 0.0% Negative-Control FPR · 5/5 Mutants Killed · 21/21 Worker/PHI Parity).</li>
+        <li><strong>Non-gameable CI gate:</strong> ${escapeHtml(evalBadge)} (0.0% P0 Safety FNR · 0.0% Negative-Control FPR · 6/6 Mutants Killed · 25/25 Worker/PHI Parity · 55/55 Free-Text Resilience).</li>
       </ul>
     </section>
 
@@ -2877,6 +3059,9 @@ function renderEvalsModal() {
   const ready = sc.releaseGateStatus === 'RELEASE_READY';
   const kpis = extractEvalClinicalKpis(sc);
   const cats = Object.values(sc.categories || {});
+  if (state.evalFilterCat !== 'all' && !cats.some((c) => c.category === state.evalFilterCat)) {
+    state.evalFilterCat = 'all';
+  }
   const catRows = cats
     .map(
       (cat) => `
@@ -2891,26 +3076,35 @@ function renderEvalsModal() {
     )
     .join('');
 
-  const q = state.evalSearch.trim().toLowerCase();
-  const filtered = (sc.results || []).filter((r) => {
-    if (state.evalFilterCat !== 'all' && r.category !== state.evalFilterCat) return false;
-    if (q && !`${r.id} ${r.title} ${r.category}`.toLowerCase().includes(q)) return false;
-    return true;
-  });
+  const buildFilteredCases = () => {
+    const q = state.evalSearch.trim().toLowerCase();
+    const filtered = (sc.results || []).filter((r) => {
+      if (state.evalFilterCat !== 'all' && r.category !== state.evalFilterCat) return false;
+      if (q && !`${r.id} ${r.title} ${r.category}`.toLowerCase().includes(q)) return false;
+      return true;
+    });
+    const rowsHtml = filtered
+      .map((r) => {
+        const tierCls = r.tier === 3 ? 't3' : r.tier === 2 ? 't2' : 'pass';
+        return `
+          <tr>
+            <td class="mono-code" style="font-size:12px;">${escapeHtml(r.id)}</td>
+            <td>${escapeHtml(r.title)}</td>
+            <td><span class="status-tag ${tierCls}">Tier ${r.tier ?? 1}</span></td>
+            <td class="num"><span class="status-tag ${r.passed ? 'pass' : 'fail'}">${r.passed ? 'Pass' : 'Fail'}</span></td>
+          </tr>
+        `;
+      })
+      .join('');
+    return {
+      count: filtered.length,
+      rowsHtml:
+        rowsHtml ||
+        '<tr><td colspan="4" style="color:var(--muted);padding:14px 0;">No cases match this filter.</td></tr>',
+    };
+  };
 
-  const caseRows = filtered
-    .map((r) => {
-      const tierCls = r.tier === 3 ? 't3' : r.tier === 2 ? 't2' : 'pass';
-      return `
-        <tr>
-          <td class="mono-code" style="font-size:12px;">${escapeHtml(r.id)}</td>
-          <td>${escapeHtml(r.title)}</td>
-          <td><span class="status-tag ${tierCls}">Tier ${r.tier ?? 1}</span></td>
-          <td class="num"><span class="status-tag ${r.passed ? 'pass' : 'fail'}">${r.passed ? 'Pass' : 'Fail'}</span></td>
-        </tr>
-      `;
-    })
-    .join('');
+  const initialCases = buildFilteredCases();
 
   const catOptions =
     `<option value="all">All categories (${sc.totalCases})</option>` +
@@ -2929,7 +3123,9 @@ function renderEvalsModal() {
         <div class="eval-kpi-strip">
           <span class="eval-kpi-pill${kpis.safetyFnrPct > 0 ? ' is-alert' : ''}">Safety FNR <strong>${kpis.safetyFnrPct.toFixed(1)}%</strong></span>
           <span class="eval-kpi-pill${kpis.specificityFprPct > 5 ? ' is-alert' : ''}">Specificity FPR <strong>${kpis.specificityFprPct.toFixed(1)}%</strong></span>
-          <span class="eval-kpi-pill"><strong>5/5</strong> Mutants Killed · <strong>21/21</strong> Worker/PHI Parity</span>
+          <span class="eval-kpi-pill"><strong>6/6</strong> Mutants Killed</span>
+          <span class="eval-kpi-pill"><strong>25/25</strong> Worker/PHI Parity</span>
+          <span class="eval-kpi-pill"><strong>55/55</strong> Free-Text Resilience</span>
         </div>
       </div>
       <div class="eval-summary-actions">
@@ -2954,7 +3150,7 @@ function renderEvalsModal() {
     </div>
 
     <div class="filter-bar">
-      <h3 class="modal-section-title" style="margin:0;margin-right:auto;">Test cases (${filtered.length})</h3>
+      <h3 id="evalCaseCount" class="modal-section-title" style="margin:0;margin-right:auto;">Test cases (${initialCases.count})</h3>
       <select id="evalCatFilter" class="field-select" aria-label="Filter evaluation category">${catOptions}</select>
       <input id="evalSearchInput" type="search" class="field-input" placeholder="Search cases..." value="${escapeHtml(state.evalSearch)}" aria-label="Search evaluation cases">
     </div>
@@ -2969,10 +3165,18 @@ function renderEvalsModal() {
             <th class="num" style="width:74px;">Result</th>
           </tr>
         </thead>
-        <tbody>${caseRows || '<tr><td colspan="4" style="color:var(--muted);padding:14px 0;">No cases match this filter.</td></tr>'}</tbody>
+        <tbody id="evalCaseRows">${initialCases.rowsHtml}</tbody>
       </table>
     </div>
   `;
+
+  const updateEvalCaseTable = () => {
+    const next = buildFilteredCases();
+    const countEl = $('evalCaseCount');
+    const tbodyEl = $('evalCaseRows');
+    if (countEl) countEl.textContent = `Test cases (${next.count})`;
+    if (tbodyEl) tbodyEl.innerHTML = next.rowsHtml;
+  };
 
   const runBtn = $('runEvalSuiteBtn');
   if (runBtn) runBtn.addEventListener('click', runBrowserEvalSuite);
@@ -2981,9 +3185,7 @@ function renderEvalsModal() {
   if (catFilter) {
     catFilter.addEventListener('change', (e) => {
       state.evalFilterCat = e.target.value;
-      renderEvalsModal();
-      const nextCat = $('evalCatFilter');
-      if (nextCat) nextCat.focus();
+      updateEvalCaseTable();
     });
   }
 
@@ -2991,13 +3193,7 @@ function renderEvalsModal() {
   if (searchInput) {
     searchInput.addEventListener('input', (e) => {
       state.evalSearch = e.target.value;
-      const pos = e.target.selectionStart;
-      renderEvalsModal();
-      const next = $('evalSearchInput');
-      if (next) {
-        next.focus();
-        next.setSelectionRange(pos, pos);
-      }
+      updateEvalCaseTable();
     });
   }
 }
@@ -3043,10 +3239,13 @@ function renderAuditModal() {
         .filter(Boolean)
         .join(' — ');
 
+      const displayCaseId =
+        ev.caseId === BLANK_CASE_VALUE ? 'SANDBOX' : ev.caseId || 'CUSTOM';
+
       return `
         <tr>
           <td class="tabular" style="color:var(--muted);white-space:nowrap;">${escapeHtml(timeStr)}</td>
-          <td class="mono-code" style="font-size:12px;">${escapeHtml(ev.caseId || 'CUSTOM')}</td>
+          <td class="mono-code" style="font-size:12px;">${escapeHtml(displayCaseId)}</td>
           <td><span class="status-tag ${tagCls}">${actionLabel}</span></td>
           <td class="num">Tier ${Number(ev.overallTier ?? 1)}</td>
           <td class="num">${Number(ev.reviewSec ?? 0).toFixed(1)}s</td>
@@ -3151,6 +3350,66 @@ function openAuditModal(triggerEl) {
 
 /* ==================== Event Wiring ==================== */
 function bindEvents() {
+  const onPocChange = ({ evaluate = true } = {}) => {
+    const isHh = state.mode === MODES.HOME_HEALTH_OASIS;
+    state.pocContext.treatedSide = el.pocSide.value;
+    const v = Number(el.pocVisits.value);
+    const cleanVal = Number.isFinite(v) && v >= 0 ? Math.floor(v) : 0;
+    if (isHh) {
+      state.pocContext.daysSincePtReassessment = cleanVal;
+    } else {
+      state.pocContext.visitsSinceProgressNote = cleanVal;
+    }
+    const { chipTokens } = splitPrecautionsForUi(state.pocContext.activePrecautions);
+    const customTokens = el.pocPrecautions.value
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+    const seen = new Set();
+    const merged = [];
+    for (const token of [...chipTokens, ...customTokens]) {
+      const low = token.toLowerCase();
+      if (!seen.has(low)) {
+        seen.add(low);
+        merged.push(token);
+      }
+    }
+    state.pocContext.activePrecautions = merged;
+    state.pocContext.diagnosis = el.pocDiagnosis.value.trim();
+
+    state.tier2Confirmed = false;
+    state.lastSignoffMeta = null;
+    state.simulatedHallucinationActive = false;
+    state.simulatedHallucinationMeta = null;
+    state.noteEditedSinceLoad = true;
+    state.workspaceModifiedFromPreset = true;
+    renderPrecautionChips();
+    renderPocSummary();
+    renderHallucinationBanner();
+    hideSignoffConfirmed();
+    if (evaluate) {
+      runEvaluation({ useGoldenPreset: false });
+    }
+  };
+
+  const flushPendingInputs = ({ evaluate = false } = {}) => {
+    const hadEvalTimer = evalTimer !== null;
+    if (hadEvalTimer) {
+      window.clearTimeout(evalTimer);
+      evalTimer = null;
+    }
+    const hadPocTimer = pocTimer !== null;
+    if (hadPocTimer) {
+      window.clearTimeout(pocTimer);
+      pocTimer = null;
+      onPocChange({ evaluate: false });
+    }
+    if (evaluate && (hadEvalTimer || hadPocTimer)) {
+      runEvaluation({ useGoldenPreset: false, allowRemoteWorker: false });
+    }
+    return hadEvalTimer || hadPocTimer;
+  };
+
   el.rulePackSelect.addEventListener('change', (e) => {
     const nextMode = e.target.value;
     if (
@@ -3160,7 +3419,7 @@ function bindEvents() {
       return;
     }
 
-    window.clearTimeout(evalTimer);
+    flushPendingInputs({ evaluate: false });
 
     if (state.isBlankSandbox) {
       state.mode = nextMode;
@@ -3168,6 +3427,7 @@ function bindEvents() {
       state.showAllCorpus = false;
       state.scopeDisclosureOpen = false;
       state.tieChoiceCode = null;
+      state.tieChoiceCodes = [];
       state.tier2Confirmed = false;
       state.lastTier2Key = '';
       state.lastSignoffMeta = null;
@@ -3198,6 +3458,7 @@ function bindEvents() {
       state.showAllCorpus = false;
       state.scopeDisclosureOpen = false;
       state.tieChoiceCode = null;
+      state.tieChoiceCodes = [];
       state.tier2Confirmed = false;
       state.lastTier2Key = '';
       state.lastSignoffMeta = null;
@@ -3240,49 +3501,24 @@ function bindEvents() {
     setPocFormOpen(isOpen);
   });
 
-  const onPocChange = () => {
-    const isHh = state.mode === MODES.HOME_HEALTH_OASIS;
-    state.pocContext.treatedSide = el.pocSide.value;
-    const v = Number(el.pocVisits.value);
-    const cleanVal = Number.isFinite(v) && v >= 0 ? Math.floor(v) : 0;
-    if (isHh) {
-      state.pocContext.daysSincePtReassessment = cleanVal;
-    } else {
-      state.pocContext.visitsSinceProgressNote = cleanVal;
+  el.pocSide.addEventListener('change', () => {
+    if (evalTimer !== null) {
+      window.clearTimeout(evalTimer);
+      evalTimer = null;
     }
-    const { chipTokens } = splitPrecautionsForUi(state.pocContext.activePrecautions);
-    const customTokens = el.pocPrecautions.value
-      .split(',')
-      .map((s) => s.trim())
-      .filter(Boolean);
-    const seen = new Set();
-    const merged = [];
-    for (const token of [...chipTokens, ...customTokens]) {
-      const low = token.toLowerCase();
-      if (!seen.has(low)) {
-        seen.add(low);
-        merged.push(token);
-      }
-    }
-    state.pocContext.activePrecautions = merged;
-    state.pocContext.diagnosis = el.pocDiagnosis.value.trim();
+    window.clearTimeout(pocTimer);
+    pocTimer = null;
+    onPocChange();
+  });
 
-    state.tier2Confirmed = false;
-    state.lastSignoffMeta = null;
-    state.simulatedHallucinationActive = false;
-    state.simulatedHallucinationMeta = null;
-    state.noteEditedSinceLoad = true;
-    state.workspaceModifiedFromPreset = true;
-    renderPrecautionChips();
-    renderPocSummary();
-    renderHallucinationBanner();
-    hideSignoffConfirmed();
-    runEvaluation({ useGoldenPreset: false });
-  };
-
-  [el.pocSide, el.pocVisits, el.pocPrecautions, el.pocDiagnosis].forEach((input) => {
-    input.addEventListener('input', onPocChange);
-    input.addEventListener('change', onPocChange);
+  [el.pocVisits, el.pocPrecautions, el.pocDiagnosis].forEach((input) => {
+    input.addEventListener('input', () => {
+      window.clearTimeout(pocTimer);
+      pocTimer = window.setTimeout(() => {
+        pocTimer = null;
+        onPocChange();
+      }, 180);
+    });
   });
 
   if (el.pocPrecautionChips) {
@@ -3292,6 +3528,8 @@ function bindEvents() {
       const chipKey = chipBtn.getAttribute('data-precaution-chip');
       const def = PRECAUTION_CHIP_DEFS.find((d) => d.key === chipKey);
       if (!def) return;
+
+      flushPendingInputs({ evaluate: false });
 
       const groupKeys = new Set([def.key, ...def.aliases]);
       const current = Array.isArray(state.pocContext.activePrecautions)
@@ -3336,16 +3574,19 @@ function bindEvents() {
     state.workspaceModifiedFromPreset = true;
     hideSignoffConfirmed();
     window.clearTimeout(evalTimer);
-    evalTimer = window.setTimeout(() => runEvaluation({ useGoldenPreset: false }), 180);
+    evalTimer = window.setTimeout(() => {
+      evalTimer = null;
+      runEvaluation({ useGoldenPreset: false });
+    }, 180);
   });
 
   el.checkNoteBtn.addEventListener('click', () => {
-    window.clearTimeout(evalTimer);
+    flushPendingInputs({ evaluate: false });
     if (state.simulatedHallucinationActive) {
       runEvaluation({ reuseExtraction: true });
       return;
     }
-    runEvaluation({ useGoldenPreset: false });
+    runEvaluation({ useGoldenPreset: false, allowRemoteWorker: true });
   });
 
   el.resetSampleBtn.addEventListener('click', () => {
@@ -3359,6 +3600,7 @@ function bindEvents() {
   });
 
   el.tryPhiBtn.addEventListener('click', () => {
+    flushPendingInputs({ evaluate: false });
     if (!el.noteTextarea.value.includes('Elena Brooks')) {
       el.noteTextarea.value = SYNTHETIC_PHI_SAMPLE + el.noteTextarea.value;
     }
@@ -3372,7 +3614,13 @@ function bindEvents() {
   });
 
   el.tryHallucinationBtn.addEventListener('click', () => {
-    window.clearTimeout(evalTimer);
+    flushPendingInputs({ evaluate: true });
+    const rawNote = el.noteTextarea.value || '';
+    const livePhiBlocked =
+      hasActivePhiBlock(state.lastEval) ||
+      scanAndRedactPhi(rawNote).blocked ||
+      scanPocContext(state.pocContext).blocked;
+    if (livePhiBlocked) return;
     const { extraction, meta } = buildSimulatedHallucinationExtraction(state.lastEval);
     state.simulatedHallucinationActive = true;
     state.simulatedHallucinationMeta = meta;
@@ -3388,6 +3636,7 @@ function bindEvents() {
   });
 
   const redactActivePhi = () => {
+    flushPendingInputs({ evaluate: false });
     const noteScan = scanAndRedactPhi(el.noteTextarea.value);
     el.noteTextarea.value = noteScan.redactedText;
 
@@ -3403,7 +3652,7 @@ function bindEvents() {
     state.lastSignoffMeta = null;
     state.tier2Confirmed = false;
     hideSignoffConfirmed();
-    runEvaluation({ useGoldenPreset: false });
+    runEvaluation({ useGoldenPreset: false, allowRemoteWorker: true });
   };
 
   el.redactPhiBtn.addEventListener('click', redactActivePhi);
@@ -3416,6 +3665,7 @@ function bindEvents() {
   });
 
   el.approveBtn.addEventListener('click', () => {
+    flushPendingInputs({ evaluate: true });
     if (el.approveBtn.disabled || hasActivePhiBlock(state.lastEval)) return;
     closeOverridePanel();
     const wasEdited = state.noteEditedSinceLoad;
@@ -3437,7 +3687,10 @@ function bindEvents() {
   });
 
   el.editActionBtn.addEventListener('click', focusNoteForEditing);
-  el.overrideActionBtn.addEventListener('click', openOverridePanel);
+  el.overrideActionBtn.addEventListener('click', () => {
+    flushPendingInputs({ evaluate: true });
+    openOverridePanel();
+  });
   el.cancelOverrideBtn.addEventListener('click', closeOverridePanel);
 
   el.overrideRationale.addEventListener('input', () => {
@@ -3447,6 +3700,7 @@ function bindEvents() {
   });
 
   el.confirmOverrideBtn.addEventListener('click', () => {
+    flushPendingInputs({ evaluate: true });
     if (hasActivePhiBlock(state.lastEval)) {
       closeOverridePanel();
       return;
@@ -3481,6 +3735,7 @@ function bindEvents() {
 
   // Engine settings (Local vs Live Worker / Gemini BYOK)
   el.engineLocalBtn.addEventListener('click', () => {
+    flushPendingInputs({ evaluate: false });
     state.aiMode = 'offline';
     state.simulatedHallucinationActive = false;
     state.simulatedHallucinationMeta = null;
@@ -3490,8 +3745,21 @@ function bindEvents() {
   });
 
   el.engineByokBtn.addEventListener('click', () => {
+    flushPendingInputs({ evaluate: false });
     state.aiMode = 'byok';
+    state.simulatedHallucinationActive = false;
+    state.simulatedHallucinationMeta = null;
+    renderHallucinationBanner();
     syncEngineModeUI();
+    const rawNote = el.noteTextarea.value || '';
+    const hasNote = Boolean(rawNote.trim());
+    const hasPhi = Boolean(
+      scanAndRedactPhi(rawNote).blocked || scanPocContext(state.pocContext).blocked
+    );
+    runEvaluation({
+      useGoldenPreset: false,
+      allowRemoteWorker: hasNote && !hasPhi,
+    });
   });
 
   el.byokEndpoint.addEventListener('input', (e) => {
@@ -3512,20 +3780,43 @@ function bindEvents() {
     el.byokStatus.textContent = 'Config cleared · memory empty';
   });
 
-  // Delegated change handler for interactive CPT tie-break radio selector (preserves keyboard focus)
+  // Delegated change handler for interactive CPT tie-break selector (single radio or multi checkbox)
   document.addEventListener('change', (e) => {
     const tieInput = e.target.closest('input[data-tie-choice]');
     if (!tieInput) return;
     const chosenCode = tieInput.getAttribute('data-tie-choice');
     if (!chosenCode) return;
-    state.tieChoiceCode = chosenCode;
+
+    if (tieInput.getAttribute('data-tie-multi') === 'true') {
+      const maxAllowed = Math.max(1, Number(tieInput.getAttribute('data-tie-max')) || 1);
+      const current = Array.isArray(state.tieChoiceCodes) ? [...state.tieChoiceCodes] : [];
+      if (tieInput.checked) {
+        if (!current.includes(chosenCode)) {
+          if (current.length >= maxAllowed) {
+            tieInput.checked = false;
+            return;
+          }
+          current.push(chosenCode);
+        }
+      } else {
+        const idx = current.indexOf(chosenCode);
+        if (idx !== -1) current.splice(idx, 1);
+      }
+      state.tieChoiceCodes = current;
+      state.tieChoiceCode = null;
+    } else {
+      state.tieChoiceCode = chosenCode;
+      state.tieChoiceCodes = [chosenCode];
+    }
+
+    const hadPendingEdits = flushPendingInputs({ evaluate: false });
     state.lastSignoffMeta = null;
     hideSignoffConfirmed();
-    runEvaluation({ useGoldenPreset: false, reuseExtraction: true }).then(() => {
-      const nextRadio = el.findingsContainer.querySelector(
+    runEvaluation({ useGoldenPreset: false, reuseExtraction: !hadPendingEdits }).then(() => {
+      const nextCtrl = el.findingsContainer.querySelector(
         `input[data-tie-choice="${CSS.escape(chosenCode)}"]`
       );
-      if (nextRadio) nextRadio.focus();
+      if (nextCtrl) nextCtrl.focus();
     });
   });
 
