@@ -828,6 +828,65 @@ await runTest('24. Free-text PHI edge-case parity (bare Date, Date of Visit full
       expectCategory: null,
       exactRedacted: 'HEP up to date 10-12-15 reps completed.',
     },
+    {
+      text: "Patient's name: justin timberlake",
+      expectPhi: true,
+      expectCategory: 'PATIENT_NAME',
+      exactRedacted: "Patient's name: [REDACTED_NAME]",
+      forbiddenRaw: 'justin timberlake',
+    },
+    {
+      text: "Pt's name: justin timberlake",
+      expectPhi: true,
+      expectCategory: 'PATIENT_NAME',
+      exactRedacted: "Pt's name: [REDACTED_NAME]",
+      forbiddenRaw: 'justin timberlake',
+    },
+    {
+      text: "Patient's name is justin timberlake",
+      expectPhi: true,
+      expectCategory: 'PATIENT_NAME',
+      exactRedacted: "Patient's name is [REDACTED_NAME]",
+      forbiddenRaw: 'justin timberlake',
+    },
+    {
+      text: "Patient's name: Justin timberlake",
+      expectPhi: true,
+      expectCategory: 'PATIENT_NAME',
+      exactRedacted: "Patient's name: [REDACTED_NAME]",
+      forbiddenRaw: 'timberlake',
+    },
+    {
+      text: 'Patient: justin timberlake reports mild knee pain.',
+      expectPhi: true,
+      expectCategory: 'PATIENT_NAME',
+      exactRedacted: 'Patient: [REDACTED_NAME] reports mild knee pain.',
+      forbiddenRaw: 'justin timberlake',
+    },
+    {
+      text: 'Patient: reports mild anterior right knee stiffness.',
+      expectPhi: false,
+      expectCategory: null,
+      exactRedacted: 'Patient: reports mild anterior right knee stiffness.',
+    },
+    {
+      text: 'Pt: denies calf pain, chest pain, or shortness of breath.',
+      expectPhi: false,
+      expectCategory: null,
+      exactRedacted: 'Pt: denies calf pain, chest pain, or shortness of breath.',
+    },
+    {
+      text: "Provider's name: Dr. James Holloway.",
+      expectPhi: false,
+      expectCategory: null,
+      exactRedacted: "Provider's name: Dr. James Holloway.",
+    },
+    {
+      text: "Verified patient's name and DOB on wristband.",
+      expectPhi: false,
+      expectCategory: null,
+      exactRedacted: "Verified patient's name and DOB on wristband.",
+    },
   ];
 
   for (const probe of probes) {

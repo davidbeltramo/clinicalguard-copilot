@@ -403,7 +403,43 @@ const ALLOWED_PUBLIC_GUIDELINE_DOMAINS = Object.freeze([
 
 // Non-patient label words immediately preceding "Name:" that refer to templates/providers
 const NON_PATIENT_NAME_PREFIX_RE =
-  /\b(?:provider|physician|doctor|clinician|therapist|referring|attending|surgeon|facility|clinic|hospital|agency|exercise|test|protocol|guideline|medication|drug|device|implant|payer|plan|insurance|program)[ \t]{1,2}$/i;
+  /\b(?:provider|physician|doctor|clinician|therapist|referring|attending|surgeon|facility|clinic|hospital|agency|exercise|test|protocol|guideline|medication|drug|device|implant|payer|plan|insurance|program)(?:'s|’s)?[ \t]{1,2}$/i;
+
+// Unambiguous lowercase prose/clinical stopwords (never real names) used to trim trailing prose
+// off patient-name matches and avoid false positives on narrative "Patient: reports ..." clauses.
+const LOWERCASE_PROSE_STOPWORDS = new Set([
+  'is', 'was', 'were', 'are', 'be', 'been', 'being',
+  'has', 'had', 'have', 'having', 'did', 'does',
+  'would', 'can', 'could', 'might', 'must', 'should',
+  'not', 'no', 'non', 'never', 'none', 'nothing',
+  'the', 'this', 'that', 'these', 'those',
+  'she', 'they', 'we', 'it', 'his', 'her', 'their', 'our', 'who', 'whom', 'whose',
+  'and', 'or', 'but', 'nor', 'yet', 'if', 'when', 'while', 'because', 'although',
+  'with', 'without', 'for', 'from', 'into', 'onto', 'on', 'at', 'to', 'of', 'by', 'via', 'per',
+  'after', 'before', 'during', 'since', 'until', 'under', 'over', 'about', 'through', 'between',
+  'here', 'today', 'yesterday', 'currently', 'recently', 'now', 'still', 'also', 'only',
+  'very', 'mild', 'mildly', 'moderate', 'moderately', 'severe', 'severely', 'minimal', 'minimally',
+  'slightly', 'mostly', 'fully', 'partially', 'unable', 'able', 'ready',
+  'acute', 'subacute', 'chronic', 'primary', 'secondary',
+  'feels', 'feeling', 'complains', 'complaining', 'experiencing', 'experienced',
+  'noted', 'notes', 'shows', 'showing', 'showed', 'arrived', 'returned', 'came',
+  'seen', 'evaluated', 'treated', 'referred', 'scheduled', 'admitted', 'discharged',
+  'diagnosed', 'undergoing', 'recovering', 'refused', 'declined', 'missed', 'cancelled', 'canceled',
+  'reports', 'denies', 'states', 'presents', 'presented', 'demonstrates', 'tolerated', 'tolerates',
+  'requires', 'needs', 'completed', 'performed', 'initiated', 'progressed', 'progressing',
+  'continues', 'continuing', 'improved', 'improving', 'ambulates', 'ambulating', 'walks', 'walking',
+  'transfers', 'transfer', 'educated', 'instructed', 'trained', 'cleared',
+  'alert', 'oriented', 'awake', 'cooperative', 'afebrile', 'febrile',
+  'independent', 'dependent', 'modified', 'supervised', 'homebound', 'ambulatory',
+  'limited', 'restricted', 'guarded', 'painful', 'weak', 'intact', 'healed',
+  'negative', 'positive', 'unsteady', 'fatigued', 'dizzy', 'confused',
+  'status', 'post', 'post-op', 'postop', 'pre-op', 'preop', 'postoperative', 'preoperative',
+  'right', 'left', 'bilateral', 'unilateral', 'anterior', 'posterior', 'medial', 'lateral',
+  'pain', 'knee', 'hip', 'shoulder', 'ankle', 'lumbar', 'cervical', 'thoracic', 'spine', 'calf',
+  'flexion', 'extension', 'gait', 'eval', 'evaluation', 'visit',
+  'subjective', 'objective', 'assessment', 'diagnosis', 'interventions', 'vitals',
+  'medications', 'goals', 'billing', 'history', 'summary',
+]);
 
 // Clinical units/prepositions that must not be mistaken for a street name after a number
 const CLINICAL_ADDRESS_LEAD_WORDS = new Set([
@@ -598,28 +634,40 @@ const LABELED_ZIP_RE =
 const ZIP_PLUS4_RE = /\b\d{5}-\d{4}\b/g;
 const COUNTY_RE = /\b([A-Z][a-zA-Z'-]{1,24})[ \t]{1,2}County\b/g;
 
-// 11. Labeled Patient Name (case-insensitive label via explicit ASCII classes; strictly case-sensitive Unicode name)
+// 11. Labeled Patient Name (case-insensitive label & name; caregiver/honorific patterns below stay Title Case)
+const PATIENT_NAME_LABEL_DELIM_SRC =
+  '(?:[ \\t]{0,3}[:=][ \\t]{0,3}(?:\\r?\\n[ \\t]{0,3})?|[ \\t]{1,2}(?:[-–—]|[Ii][Ss])[ \\t]{1,2})';
+
 const PATIENT_LABEL_SRC =
   '(?:' +
-  '[Pp][Aa][Tt][Ii][Ee][Nn][Tt](?:[ \\t]{1,2}[Nn][Aa][Mm][Ee])?|' +
-  '[Pp][Tt](?:[ \\t]{1,2}[Nn][Aa][Mm][Ee])?|' +
-  '[Nn][Aa][Mm][Ee]' +
-  ')[ \\t]{0,3}:[ \\t]{0,3}(?:\\r?\\n[ \\t]{0,3})?';
+  "(?:[Pp][Aa][Tt][Ii][Ee][Nn][Tt]|[Pp][Tt]\\.?|[Cc][Ll][Ii][Ee][Nn][Tt])(?:['’][Ss])?[ \\t]{1,2}(?:[Ff][Uu][Ll][Ll][ \\t]{1,2})?[Nn][Aa][Mm][Ee]" +
+  PATIENT_NAME_LABEL_DELIM_SRC +
+  '|' +
+  '(?:[Ff][Uu][Ll][Ll][ \\t]{1,2})?[Nn][Aa][Mm][Ee][ \\t]{0,3}:[ \\t]{0,3}(?:\\r?\\n[ \\t]{0,3})?' +
+  '|' +
+  '(?:[Pp][Aa][Tt][Ii][Ee][Nn][Tt]|[Pp][Tt]\\.?|[Cc][Ll][Ii][Ee][Nn][Tt])[ \\t]{0,3}:[ \\t]{0,3}(?:\\r?\\n[ \\t]{0,3})?' +
+  ')';
 
 const NAME_WORD_SRC = "(?:\\p{Lu}['’-]\\p{L}{1,18}|\\p{Lu}\\p{L}{1,18})(?:['’-]\\p{L}{1,18}){0,2}";
 const NAME_INITIAL_SRC = '\\p{Lu}\\.';
 const NAME_MIDDLE_SRC = `(?:${NAME_INITIAL_SRC}|${NAME_WORD_SRC})`;
 const NAME_SUFFIX_SRC = '(?:[ \\t]{1,2}(?:Jr\\.?|Sr\\.?|II|III|IV))?';
-const HONORIFIC_OPT_SRC = '(?:(?:Mr|Mrs|Ms|Miss)\\.?[ \\t]{1,2})?';
 
-const SURNAME_PARTICLE_OPT_SRC =
-  '(?:(?:De|Del|Der|La|Las|Los|Van|Von|Di|Da|St\\.?)[ \\t]{1,2}){0,2}';
+const PATIENT_NAME_WORD_SRC =
+  "(?:\\p{L}['’-]\\p{L}{1,18}|\\p{L}{2,19})(?:['’-]\\p{L}{1,18}){0,2}";
+const PATIENT_NAME_INITIAL_SRC = '\\p{L}\\.';
+const PATIENT_NAME_MIDDLE_SRC = `(?:${PATIENT_NAME_INITIAL_SRC}|${PATIENT_NAME_WORD_SRC})`;
+const PATIENT_NAME_SUFFIX_SRC = '(?:[ \\t]{1,2}(?:[Jj][Rr]\\.?|[Ss][Rr]\\.?|II|III|IV))?';
+const PATIENT_HONORIFIC_OPT_SRC =
+  '(?:(?:(?:Mr|mr|Mrs|mrs|MRS|Ms|ms|Miss|miss|MISS)\\.?|(?:MR|MS)\\.)[ \\t]{1,2})?';
+const PATIENT_SURNAME_PARTICLE_OPT_SRC =
+  '(?:(?:[Dd][Ee]|[Dd][Ee][Ll]|[Dd][Ee][Rr]|[Ll][Aa]|[Ll][Aa][Ss]|[Ll][Oo][Ss]|[Vv][Aa][Nn]|[Vv][Oo][Nn]|[Dd][Ii]|[Dd][Aa]|[Ss][Tt]\\.?)[ \\t]{1,2}){0,2}';
 
 const PATIENT_NAME_CANDIDATE_SRC =
   '(?:' +
-  `${SURNAME_PARTICLE_OPT_SRC}${NAME_WORD_SRC},[ \\t]{1,2}${NAME_MIDDLE_SRC}(?:[ \\t]{1,2}${NAME_MIDDLE_SRC})?${NAME_SUFFIX_SRC}` +
+  `${PATIENT_SURNAME_PARTICLE_OPT_SRC}${PATIENT_NAME_WORD_SRC},[ \\t]{1,2}${PATIENT_NAME_MIDDLE_SRC}(?:[ \\t]{1,2}${PATIENT_NAME_MIDDLE_SRC})?${PATIENT_NAME_SUFFIX_SRC}` +
   '|' +
-  `${HONORIFIC_OPT_SRC}(?:${NAME_INITIAL_SRC}[ \\t]{1,2}${NAME_WORD_SRC}|${NAME_WORD_SRC}(?:[ \\t]{1,2}${NAME_MIDDLE_SRC}){0,2})${NAME_SUFFIX_SRC}` +
+  `${PATIENT_HONORIFIC_OPT_SRC}(?:${PATIENT_NAME_INITIAL_SRC}[ \\t]{1,2}${PATIENT_NAME_WORD_SRC}|${PATIENT_NAME_WORD_SRC}(?:[ \\t]{1,2}${PATIENT_NAME_MIDDLE_SRC}){0,2})${PATIENT_NAME_SUFFIX_SRC}` +
   ')';
 
 const PATIENT_NAME_RE = new RegExp(
@@ -943,40 +991,64 @@ export function scanAndRedactPhi(text) {
     PATIENT_NAME_RE,
     (fullMatch, label, candidateName, offset, str) => {
       // Skip non-patient "Provider Name:" / "Exercise Name:" labels
-      if (/^name\b/i.test(label.trim())) {
+      if (/^(?:full[ \t]{1,2})?name\b/i.test(label.trim())) {
         const before = str.slice(Math.max(0, offset - 25), offset);
         if (NON_PATIENT_NAME_PREFIX_RE.test(before)) {
           return fullMatch;
         }
       }
+      let candidate = candidateName;
+      let trailingPreserved = '';
+      for (let i = 0; i < 2; i += 1) {
+        const tailMatch = candidate.match(/([ \t]+)([\p{Ll}][\p{L}'’-]*)$/u);
+        if (!tailMatch || !LOWERCASE_PROSE_STOPWORDS.has(tailMatch[2])) {
+          break;
+        }
+        const trimmed = candidate.slice(0, candidate.length - tailMatch[0].length);
+        if (!trimmed) break;
+        trailingPreserved = `${tailMatch[0]}${trailingPreserved}`;
+        candidate = trimmed;
+        if (candidate.endsWith(',')) {
+          trailingPreserved = `,${trailingPreserved}`;
+          candidate = candidate.slice(0, -1);
+        }
+      }
+      const isExplicitNameLabel = /\bname\b/i.test(label);
+      if (!isExplicitNameLabel && /^\p{Ll}/u.test(candidate) && !candidate.includes(',')) {
+        const firstWord = candidate.split(/[ \t]+/, 1)[0];
+        if (LOWERCASE_PROSE_STOPWORDS.has(firstWord)) {
+          return fullMatch;
+        }
+      }
       // Skip clinician signature lines like "PT: David Beltramo, DPT" (short PT: label + clinical credentials)
-      if (/^pt[ \t]{0,3}:$/i.test(label.trim())) {
-        const after = str.slice(offset + fullMatch.length, offset + fullMatch.length + 80);
+      if (/^pt\.?[ \t]{0,3}:$/i.test(label.trim())) {
+        const afterStart = offset + fullMatch.length - trailingPreserved.length;
+        const after = str.slice(afterStart, afterStart + 80);
         if (CLINICIAN_CREDENTIAL_AFTER_RE.test(after)) {
           return fullMatch;
         }
         const hasTailCred =
-          CLINICIAN_CREDENTIAL_TAIL_COMMA_RE.test(candidateName) ||
-          (CLINICIAN_CREDENTIAL_TAIL_SPACE_RE.test(candidateName) &&
-            (/\p{Ll}/u.test(candidateName) || CLINICIAN_UNAMBIGUOUS_TAIL_RE.test(candidateName)));
+          CLINICIAN_CREDENTIAL_TAIL_COMMA_RE.test(candidate) ||
+          (CLINICIAN_CREDENTIAL_TAIL_SPACE_RE.test(candidate) &&
+            (/\p{Ll}/u.test(candidate) || CLINICIAN_UNAMBIGUOUS_TAIL_RE.test(candidate)));
         if (hasTailCred) {
           const tailAfter =
-            candidateName.endsWith('OTR') && after.startsWith('/L') ? after.slice(2) : after;
+            candidate.endsWith('OTR') && after.startsWith('/L') ? after.slice(2) : after;
           if (CLINICIAN_CREDENTIAL_TAIL_AFTER_RE.test(tailAfter)) {
             return fullMatch;
           }
         }
       }
-      const nameWithoutHonorific = candidateName.replace(/^(?:Mr|Mrs|Ms|Miss)\.?\s+/, '');
+      const nameWithoutHonorific = candidate.replace(/^(?:mr|mrs|ms|miss)\.?(?:[ \t]+|$)/i, '');
       if (isNonPhiLabel(nameWithoutHonorific)) {
         return fullMatch;
       }
       findings.push({
         category: 'PATIENT_NAME',
-        match: candidateName,
+        match: candidate,
         replacement: '[REDACTED_NAME]',
       });
-      return `${label}[REDACTED_NAME]`;
+      return `${label}[REDACTED_NAME]${trailingPreserved}`;
     }
   );
 
