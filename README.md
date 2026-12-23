@@ -197,7 +197,7 @@ cd eval/worker
 npx wrangler deploy
 ```
 
-Rate limiting (`6 req / 60s` per IP via `DEMO_RATE_LIMITER`) runs before body parsing or PHI scanning, and Worker observability logs/traces are disabled in [`eval/worker/wrangler.toml`](eval/worker/wrangler.toml).
+Rate limiting (`12 req / 60s` per IP via `DEMO_RATE_LIMITER`) runs before body parsing or PHI scanning, and Worker observability logs/traces are disabled in [`eval/worker/wrangler.toml`](eval/worker/wrangler.toml).
 
 ---
 

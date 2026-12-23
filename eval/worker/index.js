@@ -8,7 +8,7 @@
  *
  * Safety & Abuse Guardrails:
  *   - Strict CORS + Origin allowlist (GitHub Pages, Cloudflare Pages, localhost:8788)
- *   - Cloudflare native Workers Rate Limiting binding BEFORE body parsing/regex work (per-IP burst cap: 6 req / 60s)
+ *   - Cloudflare native Workers Rate Limiting binding BEFORE body parsing/regex work (per-IP burst cap: 12 req / 60s)
  *   - Per-IP hourly cap (20/hr) + Global daily Neuron-budget soft cap (200/day) via Cache API
  *     (requires custom domain zone; no-op on *.workers.dev where DEMO_RATE_LIMITER enforces the burst cap)
  *   - Strict payload cap (<= 64 KB) + strict JSON object validation
@@ -1604,12 +1604,12 @@ export default {
         syntheticPhiGuardEnforced: true,
         zeroPhiEnforced: true,
         limits: {
-          perIpPerMinute: 6,
+          perIpPerMinute: 12,
           perIpPerHour: PER_IP_HOURLY_LIMIT,
           globalPerDay: GLOBAL_DAILY_LIMIT,
           maxBodyBytes: MAX_BODY_BYTES,
           quotaEnforcementNote:
-            "DEMO_RATE_LIMITER enforces the 6/60s burst cap everywhere; hourly/daily Cache API soft caps require a custom domain route (no-op on workers.dev).",
+            "DEMO_RATE_LIMITER enforces the 12/60s burst cap everywhere; hourly/daily Cache API soft caps require a custom domain route (no-op on workers.dev).",
         },
       });
     }
@@ -1626,14 +1626,14 @@ export default {
 
     const clientIp = getClientIp(request);
 
-    // Native Workers Rate Limiting binding (6 req / 60s) BEFORE JSON parsing & PHI scans to eliminate pre-rate-limit CPU DoS
+    // Native Workers Rate Limiting binding (12 req / 60s) BEFORE JSON parsing & PHI scans to eliminate pre-rate-limit CPU DoS
     if (env && env.DEMO_RATE_LIMITER) {
       const rl = await env.DEMO_RATE_LIMITER.limit({ key: `ip:${clientIp}` });
       if (!rl.success) {
         return jsonResponse(allowedOrigin, 429, {
           ok: false,
           error: "RATE_LIMITED",
-          message: "Burst rate limit exceeded (6 requests / 60s). Please wait briefly.",
+          message: "Burst rate limit exceeded (12 requests / 60s). Please wait briefly.",
         });
       }
     }

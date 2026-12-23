@@ -350,6 +350,7 @@ function cacheDom() {
     'resetHallucinationBtn',
     'noteTextarea',
     'liveCheckHint',
+    'runLiveAiBtn',
     'checkNoteBtn',
     'verdictCard',
     'tierPill',
@@ -1304,7 +1305,10 @@ async function callByokProxy({ mode, redactedText, ragChunks, redactedPocContext
   const data = await resp.json().catch(() => null);
   if (!resp.ok) {
     const errMsg = data?.message || data?.error || `HTTP ${resp.status}`;
-    throw new Error(errMsg);
+    const err = new Error(errMsg);
+    err.status = resp.status;
+    err.code = data?.error || data?.code || null;
+    throw err;
   }
   return {
     extraction: data?.extraction || data,
@@ -1462,10 +1466,15 @@ async function runEvaluation({
   useGoldenPreset = false,
   reuseExtraction = false,
   allowRemoteWorker = false,
+  forceRemoteWorker = false,
   simulatedHallucinationOverride = null,
   statusHint = null,
 } = {}) {
   const seq = ++state.evalSeq;
+  if (el.runLiveAiBtn) {
+    el.runLiveAiBtn.disabled = false;
+    el.runLiveAiBtn.textContent = 'Run live AI';
+  }
   state.noteText = el.noteTextarea.value || '';
   el.wordCount.textContent = `${countWords(state.noteText)} words`;
 
@@ -1500,20 +1509,46 @@ async function runEvaluation({
         : engineLabel === 'simulated_hostile_llm'
           ? 'Hostile simulated LLM payload · hallucinations blocked locally'
           : 'Auto-checks locally as you type';
-  } else if (state.aiMode === 'byok') {
+  } else if (state.aiMode === 'byok' || forceRemoteWorker) {
     if (phiPreview.blocked) {
       engineLabel = 'byok_blocked_by_phi_guard';
       footerHint = 'Outbound API blocked by local PHI guard · previewing locally';
     } else if (!phiPreview.redactedText.trim()) {
       engineLabel = 'deterministic_local';
-      footerHint = 'Enter a synthetic note, then click Check note for Live Worker';
-    } else if (!allowRemoteWorker) {
+      footerHint = forceRemoteWorker
+        ? 'Enter a synthetic note, then click Run live AI'
+        : 'Enter a synthetic note, then click Check note for Live Worker';
+    } else if (!allowRemoteWorker && !forceRemoteWorker) {
       engineLabel = 'deterministic_local';
-      footerHint = 'Edited locally · click Check note to run Live Worker';
+      footerHint = 'Edited locally · click Check note or Run live AI';
     } else if (!state.byokEndpoint.trim()) {
       engineLabel = 'deterministic_local';
       footerHint = 'No Worker URL set — checked locally ($0)';
     } else {
+      const previewResult = evaluateClinicalNote({
+        noteText: state.noteText,
+        mode: state.mode,
+        pocContext: state.pocContext,
+        corpus: state.corpus,
+        extractionOverride: null,
+        engineMode: 'deterministic_local',
+        tieChoiceCode: state.tieChoiceCode,
+        tieChoiceCodes: state.tieChoiceCodes,
+        signoffMeta: state.lastSignoffMeta,
+      });
+      state.lastEval = previewResult;
+      renderPrivacyBanner(previewResult.phiCheck);
+      renderHallucinationBanner();
+      renderPrecautionChips(previewResult.resolvedPrecautions);
+      renderPocSummary(previewResult.resolvedPrecautions);
+      renderVerdictCard(previewResult);
+      renderFindings(previewResult);
+      renderVerifiedData(previewResult);
+      renderFooterButtons(previewResult);
+      if (el.runLiveAiBtn) {
+        el.runLiveAiBtn.disabled = true;
+        el.runLiveAiBtn.textContent = 'Running live AI…';
+      }
       el.liveCheckHint.textContent = 'Sending redacted note to Worker proxy…';
       try {
         const ragPreview = retrieveGuidelines(phiPreview.redactedText, state.corpus, {
@@ -1534,7 +1569,22 @@ async function runEvaluation({
       } catch (err) {
         if (seq !== state.evalSeq) return;
         engineLabel = 'deterministic_local_fallback';
-        footerHint = `Worker unavailable (${err.message}) · verified locally`;
+        const isRateLimit =
+          err?.status === 429 ||
+          err?.code === 'RATE_LIMITED' ||
+          err?.code === 'IP_HOURLY_CAP' ||
+          err?.code === 'GLOBAL_DAILY_CAP';
+        const isPhiBlock = err?.status === 422 || err?.code === 'PHI_BLOCKED';
+        footerHint = isRateLimit
+          ? 'Verified locally · Live AI demo burst limit resting'
+          : isPhiBlock
+            ? 'Outbound API blocked by PHI guard · verified locally'
+            : 'Verified locally · Live AI proxy unreachable on this network';
+      } finally {
+        if (seq === state.evalSeq && el.runLiveAiBtn) {
+          el.runLiveAiBtn.disabled = false;
+          el.runLiveAiBtn.textContent = 'Run live AI';
+        }
       }
     }
   } else if (
@@ -3588,6 +3638,25 @@ function bindEvents() {
     }
     runEvaluation({ useGoldenPreset: false, allowRemoteWorker: true });
   });
+
+  if (el.runLiveAiBtn) {
+    el.runLiveAiBtn.addEventListener('click', () => {
+      flushPendingInputs({ evaluate: false });
+      if (state.simulatedHallucinationActive) {
+        state.simulatedHallucinationActive = false;
+        state.simulatedHallucinationMeta = null;
+        renderHallucinationBanner();
+      }
+      state.lastSignoffMeta = null;
+      state.tier2Confirmed = false;
+      hideSignoffConfirmed();
+      runEvaluation({
+        useGoldenPreset: false,
+        allowRemoteWorker: true,
+        forceRemoteWorker: true,
+      });
+    });
+  }
 
   el.resetSampleBtn.addEventListener('click', () => {
     if (state.isBlankSandbox) {

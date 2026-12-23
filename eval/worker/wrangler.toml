@@ -4,7 +4,7 @@ compatibility_date = "2026-12-19"
 
 # Note on quota enforcement:
 # - DEMO_RATE_LIMITER (native Cloudflare Rate Limiting binding below) enforces the authoritative
-#   6 req / 60s per-IP burst cap on BOTH *.workers.dev and custom domain routes, BEFORE body parsing
+#   12 req / 60s per-IP burst cap on BOTH *.workers.dev and custom domain routes, BEFORE body parsing
 #   or PHI scanning.
 # - The hourly (20/hr per-IP) and daily (200/day global) soft caps in index.js rely on caches.default,
 #   which requires a custom domain zone/route and is a documented no-op on *.workers.dev.
@@ -20,7 +20,7 @@ name = "DEMO_RATE_LIMITER"
 namespace_id = "20262"
 
   [ratelimits.simple]
-  limit = 6
+  limit = 12
   period = 60
 
 [vars]

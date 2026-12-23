@@ -778,6 +778,13 @@
   min-width: 0;
 }
 
+.note-footer-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
 /* ==================== Buttons ==================== */
 .btn {
   display: inline-flex;
@@ -2582,7 +2589,14 @@
     flex-wrap: wrap;
   }
 
-  .note-footer .btn {
+  .note-footer-actions {
     width: 100%;
+    display: flex;
+    gap: 8px;
+  }
+
+  .note-footer .btn {
+    flex: 1 1 0;
+    width: auto;
   }
 }
