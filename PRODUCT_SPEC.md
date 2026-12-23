@@ -2,7 +2,7 @@
 
 **Author:** David Beltramo, PT, DPT (12+ years orthopedic & clinical PT practice; independent clinical software & QA engineering)  
 **Scope:** Employer-agnostic product & safety architecture specification for asynchronous physical therapy note verification across **Outpatient Orthopedic PT (Medicare Part B)** and **Home Health PT (Medicare Part A)**.  
-**Live Prototype:** [`index.html`](index.html) · **216/216 Automated Release Gate:** [`eval/eval_scorecard.json`](eval/eval_scorecard.json) (`100/100 RELEASE_READY` · `0.0%` P0 Safety FNR · `0.0%` Negative-Control FPR · `6/6` Mutants Killed · `25/25` Worker/PHI Parity · `55/55` Free-Text Resilience · `30/30` Baseline Regression)
+**Live Prototype:** [`index.html`](index.html) · **216/216 Automated Release Gate:** [`eval/eval_scorecard.json`](eval/eval_scorecard.json) (`100/100 RELEASE_READY` · `0.0%` P0 Safety FNR · `0.0%` Negative-Control FPR · `6/6` Mutants Killed · `25/25` Worker/PHI Parity · `55/55` Free-Text Resilience · `30/30` Baseline Regression), enforced on push/PR via [`.github/workflows/ci.yml`](.github/workflows/ci.yml)
 
 ---
 
@@ -66,7 +66,7 @@ Every promotion stage is gated by measurable clinical safety, billing accuracy, 
 
 ## 05 / Pre-Release Evaluation Gate Matrix (Representative P0 / P1 Gates)
 
-Every release, rule update, or LLM model change must pass the full **216/216 Automated Release Gate** (`186/186` in `npm test`: `100/100 RELEASE_READY` · `0.0%` P0 Safety FNR · `0.0%` Negative-Control FPR · `6/6` Mutants Killed · `25/25` Worker/PHI Parity · `55/55` Free-Text Resilience, plus `30/30` Baseline Regression via `npm run eval:30`):
+Every release, rule update, or LLM model change must pass the full **216/216 Automated Release Gate** enforced on push/PR via [`.github/workflows/ci.yml`](.github/workflows/ci.yml) (`186/186` in `npm test`: `100/100 RELEASE_READY` · `0.0%` P0 Safety FNR · `0.0%` Negative-Control FPR · `6/6` Mutants Killed · `25/25` Worker/PHI Parity · `55/55` Free-Text Resilience, plus `30/30` Baseline Regression via `npm run eval:30`):
 
 | Gate ID | Clinical Scenario / Edge Case | Required Deterministic Guardrail | Automated Coverage | Gate |
 | :--- | :--- | :--- | :--- | :---: |

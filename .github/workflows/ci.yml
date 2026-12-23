@@ -1,0 +1,46 @@
+name: ClinicalGuard CI
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: Eval, Mutants, Worker Parity & Free-Text Regression
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Syntax check all ESM & Worker modules
+        shell: bash
+        run: |
+          set -euo pipefail
+          checked=0
+          for f in core/*.js app/*.js eval/*.mjs eval/worker/index.js; do
+            node --check "$f"
+            checked=$((checked + 1))
+          done
+          echo "Syntax check passed for ${checked} modules."
+
+      - name: Run full test suite (100-case eval, 6 mutants, Worker parity, free-text regression)
+        run: npm test
+
+      - name: Run legacy 30-case regression suite
+        run: npm run eval:30
+
+      - name: Verify eval/eval_scorecard.json is untouched (read-only test guarantee)
+        run: git diff --exit-code eval/eval_scorecard.json

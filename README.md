@@ -1,5 +1,7 @@
 # ClinicalGuard
 
+[![CI](https://github.com/davidbeltramo/clinicalguard-copilot/actions/workflows/ci.yml/badge.svg)](https://github.com/davidbeltramo/clinicalguard-copilot/actions/workflows/ci.yml)
+
 **A zero-PHI clinical note review prototype for physical therapy — built to separate deterministic clinical rules and billing math from LLM prose parsing.**
 
 ClinicalGuard runs locally in the browser with zero external dependencies and covers **Outpatient Orthopedic PT (Medicare Part B)** and **Home Health PT (Medicare Part A)**. Instead of trusting a language model to do billing math or catch safety issues on its own, any optional LLM only extracts structured fields, while plain unit-tested JavaScript enforces PHI blocking, verbatim quote verification, Medicare 8-Minute Rule / Home Health G-code math, red-flag triage, post-op precautions, and HL7 FHIR R4 export.
@@ -128,7 +130,7 @@ To make sure rule changes don't silently break safety triage or create alert fat
 | FHIR R4, error fallback & Worker security | P0 | 6 / 6 | 3 | 0 | PASS |
 | **Total** | **P0 + P1** | **100 / 100** | **45** | **0** | **RELEASE_READY** |
 
-Companion automated checks (`216/216` total across all 5 suites — `186/186` in `npm test` plus `30/30` in `eval:30`):
+Companion automated checks (`216/216` total across all 5 suites — `186/186` in `npm test` plus `30/30` in `eval:30`, enforced automatically via [`.github/workflows/ci.yml`](.github/workflows/ci.yml)):
 * **6/6 mutation checks (`npm run test:mutants`):** Deliberately breaks six rules (`M1`–`M6`: false alarm injection, citation wipe, PHI bypass, +1 unit billing error, CPT grounding bypass, and Home Health G-code grounding bypass) to confirm the eval runner actually catches regressions instead of passing vacuously.
 * **25/25 Worker & PHI parity tests (`npm run test:worker`):** Verifies the optional Cloudflare Worker rejects the exact same PHI patterns as the browser (`HTTP 422`), enforces nested POC and guideline-domain parity, normalizes numeric inputs cleanly, strips Home Health fields on Outpatient requests, enforces CORS and rate limits, and blocks invalid model paths.
 * **55/55 free-text resilience & adversarial regression tests (`npm run test:freetext`):** Tests natural free-text clinical notes across all 11 red-flag domains, negation and conditional-education boundaries, diagnosis-driven precaution detection, hostile extraction overrides, FHIR status containment, and blank-sandbox edge cases.
