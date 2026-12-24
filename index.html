@@ -4,22 +4,22 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' https: http://127.0.0.1:* http://localhost:*; base-uri 'self'; form-action 'none';">
-  <meta name="description" content="ClinicalGuard: Zero-PHI Outpatient-first clinical AI safety &amp; note review engine with pluggable Outpatient Ortho (Part B) and Home Health PT (Part A) rule packs, grounded RAG citations, deterministic safety and 8-Minute Rule billing validators, HL7 FHIR R4 assembly, and a 100-case eval harness.">
+  <meta name="description" content="ClinicalGuard: Safety and Medicare checks for outpatient and home health PT notes — catches post-op precautions, Medicare 8-Minute Rule math, overdue 10th-visit reports, and common patient details before anything leaves your computer.">
   <meta name="author" content="David Beltramo, PT, DPT">
-  <title>ClinicalGuard — Clinical Note Review</title>
+  <title>ClinicalGuard — Safety &amp; Medicare Checks for PT Notes</title>
   <meta property="og:type" content="website">
   <meta property="og:url" content="https://davidbeltramo.github.io/clinicalguard-copilot/">
-  <meta property="og:title" content="ClinicalGuard — Zero-PHI Clinical AI Safety &amp; Note Review">
-  <meta property="og:description" content="Deterministic post-op safety checks, Medicare 8-Minute Rule math, and HL7 FHIR R4 export — separated from LLM prose parsing and running locally in the browser (100/100 eval gate, 0% safety FNR/FPR).">
-  <meta property="og:image" content="https://davidbeltramo.github.io/clinicalguard-copilot/docs/clinicalguard-linkedin-card.png">
+  <meta property="og:title" content="ClinicalGuard — Safety &amp; Medicare Checks for PT Notes">
+  <meta property="og:description" content="Clickable web demo built with sample outpatient and home health PT notes. Checks post-op precautions, Medicare 8-Minute Rule math, overdue 10th-visit reports, and patient details before anything leaves your computer.">
+  <meta property="og:image" content="https://davidbeltramo.github.io/clinicalguard-copilot/docs/clinicalguard-linkedin-card.png?v=2">
   <meta property="og:image:type" content="image/png">
   <meta property="og:image:width" content="2400">
   <meta property="og:image:height" content="1260">
-  <meta property="og:image:alt" content="ClinicalGuard live workspace catching a posterior THA precaution hard block, 10th-visit Medicare Progress Report gate, and CMS 8-Minute Rule CPT tie locally with zero PHI.">
+  <meta property="og:image:alt" content="ClinicalGuard safety and Medicare checks flagging a posterior hip precaution conflict, overdue 10th-visit progress report, 8-Minute Rule tie, and deferred ROM.">
   <meta name="twitter:card" content="summary_large_image">
-  <meta name="twitter:title" content="ClinicalGuard — Zero-PHI Clinical AI Safety &amp; Note Review">
-  <meta name="twitter:description" content="Deterministic post-op safety checks, Medicare 8-Minute Rule math, and HL7 FHIR R4 export — running locally in the browser with zero PHI.">
-  <meta name="twitter:image" content="https://davidbeltramo.github.io/clinicalguard-copilot/docs/clinicalguard-linkedin-card.png">
+  <meta name="twitter:title" content="ClinicalGuard — Safety &amp; Medicare Checks for PT Notes">
+  <meta name="twitter:description" content="Checks post-op precautions, Medicare 8-Minute Rule math, overdue 10th-visit reports, and patient details before anything leaves your computer.">
+  <meta name="twitter:image" content="https://davidbeltramo.github.io/clinicalguard-copilot/docs/clinicalguard-linkedin-card.png?v=2">
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230F766E'/%3E%3Cpath d='M16 5.5L25 9.2V16C25 21.8 21.1 26.2 16 28C10.9 26.2 7 21.8 7 16V9.2L16 5.5Z' fill='none' stroke='%23FFFFFF' stroke-width='2.2' stroke-linejoin='round'/%3E%3Cpath d='M16 11.5V20.5M11.5 16H20.5' stroke='%23FFFFFF' stroke-width='2.2' stroke-linecap='round'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="./app/tokens.css?v=7">
   <link rel="stylesheet" href="./app/styles.css?v=10">
