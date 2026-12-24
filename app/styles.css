@@ -1316,7 +1316,8 @@
   gap: 8px;
 }
 
-.finding-redact-btn {
+.finding-redact-btn,
+.finding-rewrite-btn {
   margin-left: auto;
 }
 

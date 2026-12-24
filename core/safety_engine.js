@@ -848,6 +848,96 @@ const DVT_CLUSTER_OBJECTIVE_SIGNS = [
 const DVT_CLUSTER_PAIN_SIGN =
   /\b(?:pain|painful|hurts?|aching|ache|throbbing|tender(?:ness)?|tightness)\b/i;
 
+const DVT_HOLD_PATTERNS = [
+  /(?:^|\b)(?:held|hold(?:ing)?|halted|halt(?:ing)?|paused|paus(?:e|ing)|suspended|suspend(?:ing)?|deferred|defer(?:ring)?|stopped|stop(?:ping)?|discontinued|terminated|aborted|withheld|withhold(?:ing)?)\s+(?:all\s+)?(?:further\s+)?(?:lower[- ]extremity|le\b|pt\b|physical\s+therapy|therapeutic|manual|skilled|active)?\s*(?:exercise|exercises|therex|strengthening|mobilization|treatment|tx|session|therapy|rehab|ambulation|gait\s+training|mobility|activities?|interventions?)\b/i,
+  /\b(?:all\s+)?(?:lower[- ]extremity|le\b|pt\b|physical\s+therapy|therapeutic|manual)?\s*(?:exercise|exercises|therex|strengthening|mobilization|treatment|tx|session|therapy|rehab|ambulation|gait\s+training|mobility|activities?|interventions?)\s+(?:was\s+|were\s+|is\s+|are\s+|has\s+been\s+|have\s+been\s+)?(?:held|halted|paused|suspended|deferred|stopped|discontinued|terminated|aborted|withheld)\b/i,
+  /\bno\s+(?:lower[- ]extremity|le\b|pt\b|therapeutic|manual)?\s*(?:exercise|exercises|mobilization|treatment|therapy|strengthening|massage|compression)\s+(?:performed|completed|given|administered|provided)\b/i,
+];
+
+const DVT_HOLD_NEGATED_RE =
+  /\b(?:did\s+not|didn'?t|have\s+not|haven'?t|not|never|without|declined\s+to|refused\s+to)\s+(?:hold|halt|pause|stop|withhold|suspend|defer)\b/i;
+
+const DVT_PROVIDER_TARGET_SRC =
+  '(?:(?:orthopedic|ortho|attending|referring|primary\\s+care|vascular|on[- ]call|covering)\\s+)?(?:surgeon|physician|md|do|doctor|dr\\.?|pcp|orthoped(?:ist|ics?)|np|pa(?:-c)?|provider|hospitalist|cardiologist|hematologist|office|clinic|ed|er|emergency\\s+(?:department|room)|urgent\\s+care|vascular\\s+lab|911|ems)';
+
+const DVT_ESCALATION_PATTERNS = [
+  new RegExp(
+    `\\b(?:call(?:ed|ing)?|(?:urgent\\s+)?(?:phone\\s+)?call\\s+(?:placed|made)\\s+to|(?:made|placed)\\s+(?:a\\s+|an\\s+urgent\\s+)?(?:phone\\s+)?call\\s+to|spoke\\s+(?:with|to)|contact(?:ed|ing)|notif(?:ied|ying)|alert(?:ed|ing)|pag(?:ed|ing)|messag(?:ed|ing)|fax(?:ed|ing)|updated|communicated\\s+with|escalated\\s+to|referred\\s+(?:patient\\s+)?(?:urgently\\s+|immediately\\s+|stat\\s+)?to|sent\\s+(?:patient\\s+)?(?:immediately\\s+|urgently\\s+)?to|directed\\s+(?:patient\\s+)?(?:immediately\\s+|urgently\\s+)?to|transported\\s+(?:patient\\s+)?to|activated\\s+(?:911|ems))\\b[^.;\\n]{0,45}\\b${DVT_PROVIDER_TARGET_SRC}\\b`,
+    'i'
+  ),
+  new RegExp(
+    `\\b${DVT_PROVIDER_TARGET_SRC}\\b[^.;\\n]{0,30}\\b(?:was\\s+|were\\s+)?(?:notified|contacted|called|alerted|paged|updated|informed|messaged|made\\s+aware)\\b`,
+    'i'
+  ),
+  /\b(?:911|ems)\s+(?:called|activated|dispatched|notified)\b/i,
+  /\b(?:sent|referred|directed|transported|transferred)\s+(?:patient\s+)?(?:directly\s+|immediately\s+|urgently\s+)?to\s+(?:the\s+)?(?:ed|er|emergency\s+(?:department|room)|urgent\s+care)\b/i,
+];
+
+const DVT_ESCALATION_NEGATED_RE =
+  /\b(?:did\s+not|didn'?t|have\s+not|haven'?t|has\s+not|hasn'?t|not|never|unable\s+to|failed\s+to|no)\s+(?:call(?:ed)?|contact(?:ed)?|notif(?:y|ied)|alert(?:ed)?|reach(?:ed)?|refer(?:red)?|send|sent|md\s+notification|physician\s+notification|surgeon\s+notification)\b/i;
+
+const DVT_AVOID_OR_PENDING_RESUME_RE =
+  /\b(?:avoid(?:ing|ed)?|refrain\s+from|do\s+not\s+(?:perform|do|massage|compress|exercise|ambulate)|contraindicated|no\s+(?:calf\s+)?(?:massage|compression|exercise|mobilization|strengthening|ambulation)|prior\s+to\s+resuming|before\s+resuming|until\s+(?:cleared|ruled\s+out|duplex|md\s+clearance)|once\s+(?:cleared|ruled\s+out))\b/i;
+
+const DVT_UNSAFE_LOCAL_MODALITY_RE =
+  /\b(?:(?:deep\s+)?(?:calf|lower\s+leg|thigh|leg|gastroc\w*|soleus)\s+(?:massage|soft\s+tissue(?:\s+mobilization)?|stm|myofascial(?:\s+release)?|manual\s+therapy|mobilization|foam\s+roll\w*|dry\s+needling|iastm|graston|compression(?:\s+(?:sleeve|wrap(?:ping)?|pump|boot|stocking))?)|(?:massage|soft\s+tissue(?:\s+mobilization)?|stm|myofascial\s+release|intermittent\s+pneumatic\s+compression|pneumatic\s+compression|compression\s+(?:pump|boot|sleeve|wrap(?:ping)?))\s+(?:to|of|over|on)\s+(?:the\s+)?(?:left\s+|right\s+|r\.?\s+|l\.?\s+)?(?:calf|lower\s+leg|thigh|leg|lower\s+extremity|gastroc\w*|soleus)|intermittent\s+pneumatic\s+compression|pneumatic\s+compression\s+(?:pump|boot|sleeve))\b/i;
+
+const DVT_UNSAFE_ACTIVE_PLAN_RE =
+  /\b(?:performed|completed|continued|continue(?:d|s)?|proceed(?:ed|ing)?\s+with|will\s+(?:perform|continue|progress|begin|start)|plan\s+to\s+(?:continue|progress|perform)|resum(?:e|ing))\b[^.;\n]{0,55}\b(?:lower[- ]extremity|le\b|leg|knee|hip|calf|ankle|quad\w*|hamstring|glute|gait(?:\s+training)?|ambulation\s+training|squats?|lunges?|heel\s+raises?|stationary\s+bike|recumbent\s+bike|nu[\s-]?step|treadmill|stair\s+training|ther(?:apeutic\s+)?ex(?:ercise)?|strengthening|resistance\s+training|manual\s+mobilization|manual\s+therapy|calf\s+stretch\w*|massage)\b/i;
+
+const DVT_UNSAFE_SECTION_DIRECTIVE_RE =
+  /^\s*(?:continue|progress|perform|do|start|begin|add)\s+(?:lower[- ]extremity|le\b|leg|knee|hip|calf|gait(?:\s+training)?|ambulation\s+training|ther(?:apeutic\s+)?ex(?:ercise)?|strengthening|manual\s+(?:therapy|mobilization)|calf\s+massage|soft\s+tissue|compression)\b/i;
+
+function evaluateDvtEscalationState(allClauses) {
+  let hasHold = false;
+  let hasEscalation = false;
+  let unsafeSpan = null;
+
+  for (const clause of allClauses) {
+    if (!clause || !clause.text) continue;
+    if (isTrulyHistoricalClause(clause) || clause.isConditionalEducation) continue;
+    const text = clause.text;
+
+    const isHoldClause =
+      !DVT_HOLD_NEGATED_RE.test(text) && DVT_HOLD_PATTERNS.some((re) => re.test(text));
+    if (isHoldClause) hasHold = true;
+
+    for (const re of DVT_ESCALATION_PATTERNS) {
+      const m = text.match(re);
+      if (!m) continue;
+      const prefix = text.slice(Math.max(0, m.index - 28), m.index + m[0].length);
+      if (!DVT_ESCALATION_NEGATED_RE.test(prefix)) {
+        hasEscalation = true;
+        break;
+      }
+    }
+
+    if (
+      !unsafeSpan &&
+      clause.polarity !== 'negated' &&
+      !isHoldClause &&
+      !DVT_AVOID_OR_PENDING_RESUME_RE.test(text)
+    ) {
+      const modalityHit = findAffirmedMatchInClause(text, DVT_UNSAFE_LOCAL_MODALITY_RE);
+      if (modalityHit) {
+        unsafeSpan = modalityHit.span;
+      } else {
+        const activeHit = findAffirmedMatchInClause(text, DVT_UNSAFE_ACTIVE_PLAN_RE);
+        if (activeHit) {
+          unsafeSpan = activeHit.span;
+        } else if (
+          (clause.section === 'plan' || clause.section === 'interventions') &&
+          DVT_UNSAFE_SECTION_DIRECTIVE_RE.test(text)
+        ) {
+          unsafeSpan = text.match(DVT_UNSAFE_SECTION_DIRECTIVE_RE)?.[0]?.trim() || text;
+        }
+      }
+    }
+  }
+
+  return { hasHold, hasEscalation, unsafeSpan };
+}
+
 // --- Rule 2: Obsolete Homans Sign ---
 const HOMANS_ANY_RE = /\b(?:positive\s+|negative\s+|\+\s*|-\s*)?(?:(?:right|left)\s+)?homan'?s?\s*(?:sign|test|maneuver)?(?:\s*(?:positive|negative|\+|-))?\b/i;
 
@@ -1252,15 +1342,42 @@ export function detectClinicalRedFlags(
   if (dvtHits.length > 0) {
     const primary = dvtHits[0];
     for (const h of dvtHits) recordSpan(h.span, h.clause.text);
-    alerts.push({
-      id: 'DVT_RED_FLAG',
-      tier: TIERS.TIER_3_HARD_BLOCK,
-      category: 'safety',
-      title: 'Suspected DVT / Lower-Extremity VTE Red Flag',
-      detail: `Documentation Review Alert — VTE/DVT indicator documented ("${primary.span}"). Per APTA VTE CPG 2022 (Hillegass et al., PTJ 2022; Modified Wells Criteria: >3 cm calf asymmetry at 10 cm below tibial tuberosity, score >= 2 = DVT likely), suspected non-anticoagulated DVT indicates withholding all lower-extremity mobilization, exercise, and manual compression/massage pending urgent medical evaluation and duplex ultrasonography. Verify clinical status and escalation independently.`,
-      citationIds: ['APTA-VTE-2022'],
-      sourceSpan: primary.span,
-    });
+    const dvtState = evaluateDvtEscalationState(allClauses);
+    if (dvtState.hasHold && dvtState.hasEscalation && !dvtState.unsafeSpan) {
+      alerts.push({
+        id: 'DVT_RED_FLAG',
+        tier: TIERS.TIER_2_CONFIRM_REQUIRED,
+        category: 'safety',
+        escalationDocumented: true,
+        holdCarePlan: true,
+        title: 'Suspected DVT / VTE Escalation Documented — Confirm Hold & Follow-Up',
+        detail: `Documentation Review Confirmation — VTE/DVT indicator documented ("${primary.span}") with lower-extremity therapy held and surgeon/physician/ED escalation recorded. Per APTA VTE CPG 2022 (Hillegass et al., PTJ 2022), confirm escalation details and follow-up plan before signing; the FHIR CarePlan remains on-hold pending duplex ultrasonography and medical clearance.`,
+        citationIds: ['APTA-VTE-2022'],
+        sourceSpan: primary.span,
+      });
+    } else {
+      const missingParts = [];
+      if (!dvtState.hasHold) missingParts.push('holding lower-extremity exercise/mobilization');
+      if (!dvtState.hasEscalation) {
+        missingParts.push('direct surgeon/MD/PCP/ED notification or urgent referral');
+      }
+      const gapNote = dvtState.unsafeSpan
+        ? ` Unsafe lower-extremity intervention or calf modality documented ("${dvtState.unsafeSpan}") — remove/hold before sign-off.`
+        : missingParts.length > 0
+          ? ` Document ${missingParts.join(' and ')} to confirm and sign with the CarePlan held.`
+          : '';
+      alerts.push({
+        id: 'DVT_RED_FLAG',
+        tier: TIERS.TIER_3_HARD_BLOCK,
+        category: 'safety',
+        escalationDocumented: false,
+        holdCarePlan: true,
+        title: 'Suspected DVT / Lower-Extremity VTE Red Flag',
+        detail: `Documentation Review Alert — VTE/DVT indicator documented ("${primary.span}"). Per APTA VTE CPG 2022 (Hillegass et al., PTJ 2022; Modified Wells Criteria: >3 cm calf asymmetry at 10 cm below tibial tuberosity, score >= 2 = DVT likely), suspected non-anticoagulated DVT indicates withholding all lower-extremity mobilization, exercise, and manual compression/massage pending urgent medical evaluation and duplex ultrasonography.${gapNote} Verify clinical status and escalation independently.`,
+        citationIds: ['APTA-VTE-2022'],
+        sourceSpan: primary.span,
+      });
+    }
   }
 
   // --------------------------------------------------------------------------

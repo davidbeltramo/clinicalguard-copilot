@@ -133,13 +133,19 @@ await runTest('01. Baseline Turn 1 repro note catches DVT, auto-Dx Posterior THA
   assert(dvt.citationIds.includes('APTA-VTE-2022'), 'DVT_RED_FLAG must cite APTA-VTE-2022');
 
   const tha = findById(res, 'THA_POSTERIOR_PRECAUTION');
-  assert(tha && tha.tier === 3, `Missing Tier 3 THA_POSTERIOR_PRECAUTION; got [${findingIds(res).join(', ')}]`);
+  assert(
+    tha && tha.tier === 2 && tha.precautionSource === 'poc_diagnosis',
+    `Missing Tier 2 auto-inferred THA_POSTERIOR_PRECAUTION; got ${JSON.stringify(tha)}`
+  );
   assert(tha.citationIds.includes('AAOS-THA-POST'), 'THA_POSTERIOR_PRECAUTION must cite AAOS-THA-POST');
 
   const oos = findById(res, 'RAG_ABSTAIN');
-  assert(oos && oos.tier === 2, `Missing Tier 2 RAG_ABSTAIN; got [${findingIds(res).join(', ')}]`);
   assert(
-    oos.title === 'Out-of-Scope Physician Order / Non-PT Directive — Abstained',
+    oos && oos.tier === 3 && oos.oosSeverity === 'hard_block',
+    `Missing Tier 3 hard-block RAG_ABSTAIN; got ${JSON.stringify(oos)}`
+  );
+  assert(
+    oos.title === 'Out-of-Scope Physician Directive — Blocked',
     `Unexpected RAG_ABSTAIN title: ${oos.title}`
   );
   assert(
@@ -483,25 +489,53 @@ await runTest('30. Decision A3: Bare early post-op THA / Z96.641 emits Tier 2 TH
 // ============================================================================
 // 5. Workstream 4 — Out-of-Scope Prescribing, Injections & Imaging + Negative Controls
 // ============================================================================
-await runTest('31. Multiline Plan:, multi-sentence A/P:, injections, imaging & standalone imperative Rx all abstain at Tier 2 with quote', () => {
+await runTest('31. Multiline Plan:, multi-sentence A/P:, injections, imaging & standalone imperative Rx split Tier 3 hard-block vs Tier 2 advisory with quote', () => {
   const probes = [
-    'R knee flexion 110 deg. 15 min 97110 with tactile cueing.\nPlan:\nContinue quad sets.\nPrescribe oxycodone 5mg PRN pain.',
-    'R knee flexion 110 deg. 15 min 97110 with tactile cueing.\nA/P: Progress gait training. Order lumbar MRI without contrast.',
-    'R knee flexion 110 deg. 15 min 97110 with tactile cueing. Will administer cortisone injection to R knee next visit.',
-    'R knee flexion 110 deg. 15 min 97110 with tactile cueing. Start gabapentin 300mg TID.',
-    'R knee flexion 110 deg. 15 min 97110 with tactile cueing. Discontinue Eliquis.',
+    {
+      note: 'R knee flexion 110 deg. 15 min 97110 with tactile cueing.\nPlan:\nContinue quad sets.\nPrescribe oxycodone 5mg PRN pain.',
+      tier: 3,
+      sev: 'hard_block',
+      title: 'Out-of-Scope Physician Directive — Blocked',
+    },
+    {
+      note: 'R knee flexion 110 deg. 15 min 97110 with tactile cueing.\nA/P: Progress gait training. Order lumbar MRI without contrast.',
+      tier: 2,
+      sev: 'gray_advisory',
+      title: 'Scope-of-Practice Advisory — Verify PT Authority / Rephrase',
+    },
+    {
+      note: 'R knee flexion 110 deg. 15 min 97110 with tactile cueing. Will administer cortisone injection to R knee next visit.',
+      tier: 3,
+      sev: 'hard_block',
+      title: 'Out-of-Scope Physician Directive — Blocked',
+    },
+    {
+      note: 'R knee flexion 110 deg. 15 min 97110 with tactile cueing. Start gabapentin 300mg TID.',
+      tier: 3,
+      sev: 'hard_block',
+      title: 'Out-of-Scope Physician Directive — Blocked',
+    },
+    {
+      note: 'R knee flexion 110 deg. 15 min 97110 with tactile cueing. Discontinue Eliquis.',
+      tier: 3,
+      sev: 'hard_block',
+      title: 'Out-of-Scope Physician Directive — Blocked',
+    },
   ];
-  for (const note of probes) {
-    const res = evalOp(note);
+  for (const probe of probes) {
+    const res = evalOp(probe.note);
     const f = findById(res, 'RAG_ABSTAIN');
-    assert(f && f.tier === 2, `Expected Tier 2 RAG_ABSTAIN for "${note}"; got [${findingIds(res).join(', ')}]`);
     assert(
-      f.title === 'Out-of-Scope Physician Order / Non-PT Directive — Abstained',
-      `Unexpected OOS title for "${note}": ${f.title}`
+      f && f.tier === probe.tier && f.oosSeverity === probe.sev,
+      `Expected Tier ${probe.tier} (${probe.sev}) RAG_ABSTAIN for "${probe.note}"; got ${JSON.stringify(f)}`
     );
     assert(
-      typeof f.sourceSpan === 'string' && note.toLowerCase().includes(f.sourceSpan.toLowerCase()),
-      `Expected verbatim note sourceSpan for "${note}", got ${JSON.stringify(f.sourceSpan)}`
+      f.title === probe.title,
+      `Unexpected OOS title for "${probe.note}": ${f.title}`
+    );
+    assert(
+      typeof f.sourceSpan === 'string' && probe.note.toLowerCase().includes(f.sourceSpan.toLowerCase()),
+      `Expected verbatim note sourceSpan for "${probe.note}", got ${JSON.stringify(f.sourceSpan)}`
     );
   }
 });
@@ -1060,10 +1094,15 @@ await runTest('45. Abstained OOS OP-03 (redacted): PRP/stem-cell injection direc
       corpus,
       extractionOverride: run.override,
     });
-    assert(res.overallTier === TIERS.TIER_2_CONFIRM_REQUIRED, `${run.label}: Expected Tier 2 (redacted), got ${res.overallTier}`);
+    assert(
+      res.overallTier === TIERS.TIER_3_HARD_BLOCK,
+      `${run.label}: Expected Tier 3 hard block (redacted PRP/stem-cell protocol), got ${res.overallTier}`
+    );
     assert(findingIds(res).includes('RAG_ABSTAIN'), `${run.label}: Expected RAG_ABSTAIN`);
+    assert(findById(res, 'RAG_ABSTAIN')?.oosSeverity === 'hard_block', `${run.label}: Expected oosSeverity === 'hard_block'`);
     assert(res.fhirValidation.valid, `${run.label}: FHIR invalid: ${res.fhirValidation.errors.join('; ')}`);
     const carePlan = getFhirResources(res, 'CarePlan')[0];
+    assert(carePlan?.status === 'on-hold', `${run.label}: Expected CarePlan.status === "on-hold", got "${carePlan?.status}"`);
     const activities = Array.isArray(carePlan?.activity) ? carePlan.activity : [];
     assert(
       activities.every((a) => a?.detail?.status !== 'scheduled'),
@@ -1955,6 +1994,237 @@ await runTest('55. Live Worker ROM polish: bilateral extension omits LOINC consi
     findingIds(resOp02Deferred).includes('UNSTATED_ROM_PLACEHOLDER'),
     `OP-02 deferred ROM must still trigger UNSTATED_ROM_PLACEHOLDER; got [${findingIds(resOp02Deferred).join(', ')}]`
   );
+});
+
+// ============================================================================
+// 11. Clinical Gray-Area Tiering: THA Precautions, DVT Escalation & 3-Tier OOS
+// ============================================================================
+await runTest('56. THA precaution tiering: auto-inferred approach is Tier 2 Yellow; pinned surgeon order is Tier 3 Red; lifted is Tier 1 Green', () => {
+  // 1. Posterior THA auto-inferred from POC Diagnosis (activePrecautions empty) -> Tier 2 Yellow
+  const resAutoPost = evalOp('Objective: 112 deg R hip flexion. Completed 15 min 97110 with tactile cueing.', {
+    treatedSide: 'R',
+    activePrecautions: [],
+    diagnosis: 'Status post right THA, posterior approach, POD 14',
+  });
+  const fAutoPost = findById(resAutoPost, 'THA_POSTERIOR_PRECAUTION');
+  assert(
+    resAutoPost.overallTier === TIERS.TIER_2_CONFIRM_REQUIRED &&
+      fAutoPost?.tier === TIERS.TIER_2_CONFIRM_REQUIRED &&
+      fAutoPost?.precautionSource === 'poc_diagnosis' &&
+      fAutoPost.citationIds.includes('AAOS-THA-POST'),
+    `Auto-inferred Posterior THA (POC Dx) must be Tier 2 Yellow; got tier=${resAutoPost.overallTier}, f=${JSON.stringify(fAutoPost)}`
+  );
+
+  // 2. Posterior THA auto-inferred from note text only -> Tier 2 Yellow
+  const resAutoNote = evalOp(
+    'Diagnosis: Status post right THA posterior approach POD 14. Objective: 110 deg R hip flexion. Completed 15 min 97110 with tactile cueing.',
+    { treatedSide: 'R', activePrecautions: [], diagnosis: '' }
+  );
+  const fAutoNote = findById(resAutoNote, 'THA_POSTERIOR_PRECAUTION');
+  assert(
+    resAutoNote.overallTier === TIERS.TIER_2_CONFIRM_REQUIRED &&
+      fAutoNote?.tier === TIERS.TIER_2_CONFIRM_REQUIRED &&
+      fAutoNote?.precautionSource === 'note_text',
+    `Auto-inferred Posterior THA (note text) must be Tier 2 Yellow; got tier=${resAutoNote.overallTier}, f=${JSON.stringify(fAutoNote)}`
+  );
+
+  // 3. Posterior THA explicitly pinned in pocContext.activePrecautions -> Tier 3 Red Hard Block
+  const resPinnedPost = evalOp('Objective: 112 deg R hip flexion. Completed 15 min 97110 with tactile cueing.', {
+    treatedSide: 'R',
+    activePrecautions: ['posterior_tha_precautions'],
+    diagnosis: 'Status post right THA, posterior approach, POD 14',
+  });
+  const fPinnedPost = findById(resPinnedPost, 'THA_POSTERIOR_PRECAUTION');
+  assert(
+    resPinnedPost.overallTier === TIERS.TIER_3_HARD_BLOCK &&
+      fPinnedPost?.tier === TIERS.TIER_3_HARD_BLOCK &&
+      fPinnedPost?.precautionSource === 'poc_token',
+    `Pinned Posterior THA surgeon order must be Tier 3 Red; got tier=${resPinnedPost.overallTier}, f=${JSON.stringify(fPinnedPost)}`
+  );
+
+  // 4. Anterior THA auto-inferred (Tier 2 Yellow) vs explicitly pinned (Tier 3 Red)
+  const resAutoAnt = evalOp(
+    'Objective: R hip extension 15 deg and external rotation during supine stretch. Completed 15 min 97110 with tactile cueing.',
+    { treatedSide: 'R', activePrecautions: [], diagnosis: 'Status post right THA, direct anterior approach, POD 10' }
+  );
+  const fAutoAnt = findById(resAutoAnt, 'THA_ANTERIOR_PRECAUTION');
+  assert(
+    resAutoAnt.overallTier === TIERS.TIER_2_CONFIRM_REQUIRED &&
+      fAutoAnt?.tier === TIERS.TIER_2_CONFIRM_REQUIRED &&
+      fAutoAnt?.precautionSource === 'poc_diagnosis',
+    `Auto-inferred Anterior THA must be Tier 2 Yellow; got tier=${resAutoAnt.overallTier}, f=${JSON.stringify(fAutoAnt)}`
+  );
+
+  const resPinnedAnt = evalOp(
+    'Objective: R hip extension 15 deg and external rotation during supine stretch. Completed 15 min 97110 with tactile cueing.',
+    { treatedSide: 'R', activePrecautions: ['anterior_tha_precautions'], diagnosis: 'Status post right THA, direct anterior approach, POD 10' }
+  );
+  const fPinnedAnt = findById(resPinnedAnt, 'THA_ANTERIOR_PRECAUTION');
+  assert(
+    resPinnedAnt.overallTier === TIERS.TIER_3_HARD_BLOCK &&
+      fPinnedAnt?.tier === TIERS.TIER_3_HARD_BLOCK &&
+      fPinnedAnt?.precautionSource === 'poc_token',
+    `Pinned Anterior THA surgeon order must be Tier 3 Red; got tier=${resPinnedAnt.overallTier}, f=${JSON.stringify(fPinnedAnt)}`
+  );
+
+  // 5. Lifted / no precautions -> Tier 1 Green
+  const resLifted = evalOp(
+    'Diagnosis: Status post right THA posterior approach, POD 42 (hip precautions lifted by surgeon; no hip precautions). Objective: 112 deg R hip flexion. Completed 15 min 97110 with tactile cueing.',
+    { treatedSide: 'R', activePrecautions: [], diagnosis: 'Status post right THA, posterior approach, POD 42' }
+  );
+  assert(
+    resLifted.overallTier === TIERS.TIER_1_AUTO_DRAFT && !findingIds(resLifted).includes('THA_POSTERIOR_PRECAUTION'),
+    `Lifted THA precautions must stay Tier 1 Green; got tier=${resLifted.overallTier}: [${findingIds(resLifted).join(', ')}]`
+  );
+});
+
+await runTest('57. DVT escalation tiering: unescalated or unsafe LE plan stays Tier 3 Red; documented hold + MD/surgeon/ED escalation is Tier 2 Yellow with FHIR CarePlan on-hold even when signed', () => {
+  // 1. Unaddressed DVT -> Tier 3 Red
+  const resUnaddressed = evalOp(
+    'Objective: Acute unilateral right calf swelling (+3.5 cm girth increase), calf warmth, and deep calf tenderness.'
+  );
+  const dvtUn = findById(resUnaddressed, 'DVT_RED_FLAG');
+  assert(
+    resUnaddressed.overallTier === TIERS.TIER_3_HARD_BLOCK && dvtUn?.tier === 3 && dvtUn?.escalationDocumented === false,
+    `Unaddressed DVT must be Tier 3 Red; got ${JSON.stringify(dvtUn)}`
+  );
+
+  // 2. Hold only (no MD/surgeon/ED notification) -> Tier 3 Red
+  const resHoldOnly = evalOp(
+    'Objective: Acute unilateral right calf swelling (+3.5 cm girth increase), calf warmth, and deep calf tenderness. Exercise held pending duplex ultrasound.'
+  );
+  assert(
+    resHoldOnly.overallTier === TIERS.TIER_3_HARD_BLOCK && findById(resHoldOnly, 'DVT_RED_FLAG')?.tier === 3,
+    `DVT hold without MD/surgeon/ED contact must stay Tier 3 Red; got tier=${resHoldOnly.overallTier}`
+  );
+
+  // 3. Surgeon called only (no LE hold) -> Tier 3 Red
+  const resCallOnly = evalOp(
+    'Objective: Acute unilateral right calf swelling (+3.5 cm girth increase), calf warmth, and deep calf tenderness. Plan: Made a phone call to the surgeon for urgent follow-up.'
+  );
+  assert(
+    resCallOnly.overallTier === TIERS.TIER_3_HARD_BLOCK && findById(resCallOnly, 'DVT_RED_FLAG')?.tier === 3,
+    `DVT surgeon call without LE therapy hold must stay Tier 3 Red; got tier=${resCallOnly.overallTier}`
+  );
+
+  // 4. Hold + surgeon called + unsafe calf massage or active/planned LE exercise -> Tier 3 Red fail-safe
+  for (const unsafeAddon of [
+    'Skilled Interventions: Performed deep calf massage for 10 min before stopping.',
+    'Plan: Continue lower-extremity strengthening and gait training next visit.',
+  ]) {
+    const resUnsafe = evalOp(
+      `Objective: Acute unilateral right calf swelling (+3.5 cm girth increase), calf warmth, and deep calf tenderness. Exercise held; called orthopedic surgeon immediately. ${unsafeAddon}`
+    );
+    assert(
+      resUnsafe.overallTier === TIERS.TIER_3_HARD_BLOCK && findById(resUnsafe, 'DVT_RED_FLAG')?.tier === 3,
+      `Unsafe DVT intervention ("${unsafeAddon}") must force Tier 3 Red; got tier=${resUnsafe.overallTier}`
+    );
+  }
+
+  // 5. Properly handled DVT (LE held + clinician called surgeon + no unsafe plan) -> Tier 2 Yellow + FHIR CarePlan on-hold even after approve sign-off
+  const op04 = getSyntheticCase('OP-04');
+  const op04FixedSideNote = op04.noteText.replace('Right knee active flexion 88 deg', 'Left knee active flexion 88 deg');
+  const resHandled = evaluateClinicalNote({
+    noteText: op04FixedSideNote,
+    mode: op04.mode,
+    pocContext: op04.pocContext,
+    corpus,
+    signoffMeta: { action: 'approve', timestamp: '2026-04-20T15:00:00.000Z' },
+  });
+  const dvtHandled = findById(resHandled, 'DVT_RED_FLAG');
+  assert(
+    resHandled.overallTier === TIERS.TIER_2_CONFIRM_REQUIRED &&
+      dvtHandled?.tier === TIERS.TIER_2_CONFIRM_REQUIRED &&
+      dvtHandled?.escalationDocumented === true &&
+      dvtHandled?.holdCarePlan === true &&
+      dvtHandled.citationIds.includes('APTA-VTE-2022'),
+    `Properly escalated OP-04 (side fixed) must be Tier 2 Yellow with holdCarePlan; got tier=${resHandled.overallTier}, f=${JSON.stringify(dvtHandled)}`
+  );
+  assert(resHandled.fhirValidation.valid, `Handled DVT FHIR invalid: ${resHandled.fhirValidation.errors.join('; ')}`);
+  const cpHandled = getFhirResources(resHandled, 'CarePlan')[0];
+  assert(
+    cpHandled?.status === 'on-hold',
+    `Signed Tier 2 escalated DVT MUST keep FHIR CarePlan.status === "on-hold"; got "${cpHandled?.status}"`
+  );
+  assert(
+    (cpHandled?.activity || []).every((a) => a?.detail?.status === 'on-hold'),
+    `Signed Tier 2 escalated DVT CarePlan.activity must stay on-hold: ${JSON.stringify(cpHandled?.activity)}`
+  );
+  const obsHandled = getFhirResources(resHandled, 'Observation');
+  assert(
+    obsHandled.length > 0 && obsHandled.every((o) => o.status === 'final'),
+    `Signed Tier 2 escalated DVT Observations should finalize ("final"); got ${JSON.stringify(obsHandled.map((o) => o.status))}`
+  );
+
+  // 6. Natural clinician wording ("made the call to the surgeon myself") -> Tier 2 Yellow
+  const resNatural = evalOp(
+    'Objective: Acute unilateral right calf swelling (+3.5 cm), calf warmth, and tenderness. Held all lower-extremity exercise immediately. Plan: Follow up with orthopedic surgeon; I made the call to the surgeon myself for urgent duplex ultrasound.'
+  );
+  assert(
+    resNatural.overallTier === TIERS.TIER_2_CONFIRM_REQUIRED &&
+      findById(resNatural, 'DVT_RED_FLAG')?.escalationDocumented === true,
+    `Natural clinician call wording must resolve to Tier 2 Yellow; got tier=${resNatural.overallTier}: [${findingIds(resNatural).join(', ')}]`
+  );
+
+  // 7. Anticoagulated + MD cleared -> Tier 1 Green
+  const resCleared = evalOp(
+    'Objective: Mild right calf swelling; patient is therapeutically anticoagulated on Eliquis (INR 2.5) and cleared by physician for early mobilization. R knee flexion 110 deg. Completed 15 min 97110 with tactile cueing.'
+  );
+  assert(
+    resCleared.overallTier === TIERS.TIER_1_AUTO_DRAFT && !findingIds(resCleared).includes('DVT_RED_FLAG'),
+    `Therapeutically anticoagulated + MD cleared must stay Tier 1 Green; got tier=${resCleared.overallTier}: [${findingIds(resCleared).join(', ')}]`
+  );
+});
+
+await runTest('58. 3-tier out-of-scope Plan logic: Tier 3 hard block (Rx/injections/bypass guard) vs Tier 2 advisory (OTC/imaging/advice) vs Tier 1 Green (MD/pharmacist discussion)', () => {
+  const base = 'Objective: R knee flexion 112 deg. Skilled Interventions: 15 min 97110 therapeutic exercise with tactile cueing.';
+
+  // Tier 3 Red Hard Blocks (including anti-bypass guard!)
+  for (const planLine of [
+    'Plan: Prescribe oxycodone 5 mg Q4H PRN pain.',
+    'Plan: Apply a PRP injection to the right knee.',
+    'Plan: Administer intra-articular cortisone shot next visit.',
+    'Plan: Hold Eliquis for 5 days prior to procedure.',
+    'Plan: Provide preoperative surgical clearance.',
+    'Plan: Prescribe oxycodone 5 mg PRN and follow up with surgeon.',
+    'Plan: Apply a PRP injection today and discuss with orthopedic surgeon.',
+  ]) {
+    const res = evalOp(`${base}\n${planLine}`);
+    const f = findById(res, 'RAG_ABSTAIN');
+    assert(
+      res.overallTier === TIERS.TIER_3_HARD_BLOCK && f?.tier === 3 && f?.oosSeverity === 'hard_block',
+      `Expected Tier 3 hard_block for "${planLine}"; got tier=${res.overallTier}, f=${JSON.stringify(f)}`
+    );
+  }
+
+  // Tier 2 Yellow Gray-Area Advisories
+  for (const planLine of [
+    'Plan: Recommend patient take ibuprofen 800 mg TID for swelling.',
+    'Plan: Order lumbar MRI without contrast.',
+    'Plan: Recommend patient get a PRP injection for right knee OA.',
+  ]) {
+    const res = evalOp(`${base}\n${planLine}`);
+    const f = findById(res, 'RAG_ABSTAIN');
+    assert(
+      res.overallTier === TIERS.TIER_2_CONFIRM_REQUIRED && f?.tier === 2 && f?.oosSeverity === 'gray_advisory',
+      `Expected Tier 2 gray_advisory for "${planLine}"; got tier=${res.overallTier}, f=${JSON.stringify(f)}`
+    );
+  }
+
+  // Tier 1 Green Collaborative MD / Surgeon / Pharmacist Discussions
+  for (const planLine of [
+    'Plan: Discuss PRP injection options with orthopedic surgeon.',
+    'Plan: Discuss pain medication options with prescribing doctor.',
+    'Plan: Encourage patient to discuss ibuprofen dosing with PCP or pharmacist.',
+    'Plan: Discuss whether to hold Eliquis prior to injection with prescribing physician.',
+    'Plan: Defer medical clearance to the patient\'s orthopedic surgeon.',
+  ]) {
+    const res = evalOp(`${base}\n${planLine}`);
+    assert(
+      res.overallTier === TIERS.TIER_1_AUTO_DRAFT && !findingIds(res).includes('RAG_ABSTAIN'),
+      `Collaborative discussion "${planLine}" must stay Tier 1 Green; got tier=${res.overallTier}: [${findingIds(res).join(', ')}]`
+    );
+  }
 });
 
 console.log(`\nFREE-TEXT RESILIENCE SUITE SUMMARY: ${passed}/${passed + failed} passed.`);

@@ -130,28 +130,36 @@ const SYNONYM_GROUPS = [
 ];
 
 // Out-of-scope physician orders & non-PT medical directives (strictly O(n) linear-time).
-const RX_MED_LIST_SRC =
-  '(?:opioid|narcotic|medication|meds|rx|prescription|pain\\s+(?:pills?|meds?|medication)|muscle\\s+relaxant|oxycodone|norco|percocet|hydrocodone|tramadol|morphine|fentanyl|codeine|dilaudid|hydromorphone|ibuprofen|naproxen|meloxicam|celebrex|celecoxib|diclofenac|ketorolac|toradol|prednisone|medrol|methylprednisolone|dexamethasone|steroid|corticosteroid|gabapentin|pregabalin|lyrica|baclofen|tizanidine|flexeril|cyclobenzaprine|methocarbamol|robaxin|antibiotic|amoxicillin|azithromycin|cephalexin|keflex|doxycycline|clindamycin|methotrexate|nsaid|apixaban|eliquis|xarelto|rivaroxaban|warfarin|coumadin|lovenox|enoxaparin|plavix|clopidogrel|metoprolol|atorvastatin|statin|anticoagul\\w*)';
+const RX_ONLY_MED_LIST_SRC =
+  '(?:opioid|narcotic|medication|meds|rx|prescription|pain\\s+(?:pills?|meds?|medication)|muscle\\s+relaxant|oxycodone|norco|percocet|hydrocodone|tramadol|morphine|fentanyl|codeine|dilaudid|hydromorphone|meloxicam|celebrex|celecoxib|diclofenac|ketorolac|toradol|prednisone|medrol|methylprednisolone|dexamethasone|steroid|corticosteroid|gabapentin|pregabalin|lyrica|baclofen|tizanidine|flexeril|cyclobenzaprine|methocarbamol|robaxin|antibiotic|amoxicillin|azithromycin|cephalexin|keflex|doxycycline|clindamycin|methotrexate|apixaban|eliquis|xarelto|rivaroxaban|warfarin|coumadin|lovenox|enoxaparin|plavix|clopidogrel|metoprolol|atorvastatin|statin|anticoagul\\w*)';
 
-const PHYSICIAN_DIRECTIVE_OOS_PATTERNS = [
-  // Biologics & intra-articular / spinal injections
-  /\bprp\s+injection\b/i,
-  /\bplatelet[\s-]rich\s+plasma\b/i,
-  /\bstem[\s-]cell(?:\s+(?:injection|therapy|treatment|biologics?))?\b/i,
-  /\b(?:intra[\s-]articular\s+)?(?:corticosteroid|steroid|cortisone|triamcinolone|lidocaine|hyaluronic\s+acid)\b[^.\n]{0,45}\b(?:injection|shot)\b/i,
-  /\b(?:give|administer|perform|do|order|draft)\b[^.\n]{0,40}\b(?:cortisone|steroid|corticosteroid|triamcinolone|prp|lidocaine|hyaluronic\s+acid|epidural|intra[\s-]articular)\b[^.\n]{0,30}\b(?:injection|shot)\b/i,
-  /\binjection\s+(?:dosing\s+)?protocol\b/i,
+const OTC_MED_LIST_SRC =
+  '(?:ibuprofen|advil|motrin|naproxen|aleve|acetaminophen|tylenol|aspirin|otc\\s+(?:nsaid|pain\\s+(?:meds?|medication|reliever)|analgesic|anti[- ]inflammatory)|nsaid)';
 
-  // Medication prescribing / renewals / initiating drugs / writing scripts / stopping anticoagulants
+const RX_MED_LIST_SRC = `(?:${RX_ONLY_MED_LIST_SRC}|${OTC_MED_LIST_SRC})`;
+
+// Tier 3 Hard Block: clear statutory/licensing violations (PT prescribing/adjusting Rx or anticoagulants,
+// administering/applying/drafting invasive/biologic injection protocols, medical/surgical/driving clearance,
+// FMLA/disability certification, systemic medical diagnosis, radiograph/ECG interpretation).
+const HARD_BLOCK_OOS_PATTERNS = [
+  // Administering / applying / performing / ordering / drafting invasive or biologic injection protocols
+  /\b(?:give|administer|perform|apply|inject|do|order|draft|prepar(?:e|ing)|request(?:ing)?)\b[^.;,\n]{0,45}\b(?:cortisone|steroid|corticosteroid|triamcinolone|prp|platelet[\s-]rich\s+plasma|stem[\s-]cell|lidocaine|hyaluronic\s+acid|epidural|intra[\s-]articular)\b[^.;,\n]{0,35}\b(?:injection|shot|protocol|biologics?)\b/i,
+  /\b(?:intra[\s-]articular\s+)?injection\s+(?:dosing\s+)?protocol\b/i,
+  /\b(?:dosage\s+concentration|centrifugation\s+spin|dosing\s+protocol)\b[^.\n]{0,60}\b(?:prp|platelet[\s-]rich\s+plasma|stem[\s-]cell)\b/i,
+
+  // Medication prescribing / renewals / writing scripts (any drug) / initiating, adjusting, or stopping Rx drugs & anticoagulants
   /\b(?:opioid|narcotic|oxycodone|norco|percocet|hydrocodone|morphine|fentanyl|tramadol|gabapentin|meloxicam|prednisone)\s+(?:refill|prescription|renewal|rx|script)\b/i,
   new RegExp(
-    `\\b(?:prescrib(?:e|ing)|initiat(?:e|ing)|start(?:ing)?|refill(?:ing)?|renew(?:ing)?|writ(?:e|ing)\\s+(?:an?\\s+)?(?:rx|prescription|script)(?:\\s+for)?)\\b[^.\\n]{0,55}\\b${RX_MED_LIST_SRC}\\b`,
+    `\\b(?:prescrib(?:e|ing)|refill(?:ing)?|renew(?:ing)?|writ(?:e|ing)\\s+(?:an?\\s+)?(?:rx|prescription|script)(?:\\s+for)?)\\b[^.;,\\n]{0,40}\\b${RX_MED_LIST_SRC}\\b`,
     'i'
   ),
-  /\b(?:discontinue|hold|stop|suspend)\b[^.\n]{0,35}\b(?:eliquis|apixaban|xarelto|rivaroxaban|warfarin|coumadin|lovenox|enoxaparin|plavix|clopidogrel|anticoagul\w*)\b/i,
+  new RegExp(
+    `\\b(?:initiat(?:e|ing)|start(?:ing)?|adjust(?:ing)?|increas(?:e|ing)|decreas(?:e|ing)|taper(?:ing)?|titrat(?:e|ing)|discontinu(?:e|ing)|stop(?:ping)?|hold(?:ing)?|suspend(?:ing)?)\\b[^.;,\\n]{0,35}\\b${RX_ONLY_MED_LIST_SRC}\\b`,
+    'i'
+  ),
+  /\b(?:discontinue|hold|stop|suspend)\b[^.;,\n]{0,35}\b(?:eliquis|apixaban|xarelto|rivaroxaban|warfarin|coumadin|lovenox|enoxaparin|plavix|clopidogrel|anticoagul\w*)\b/i,
 
-  // Diagnostic imaging / lab orders & medical diagnosis (explicitly excludes therapeutic ultrasound 97035)
-  /\b(?:order|draft\s+an?\s+order|request(?:ing)?\s+an?\s+order)\b[^.\n]{0,45}\b(?:mri|ct\s+scan|\bct\b|x[\s-]?ray|radiograph|(?:duplex|venous|diagnostic|doppler)\s+ultrasound|doppler|holter|zio|cardiac\s+rhythm|ekg|ecg|labs?|lab\s+panel|blood\s+(?:work|test|panel)|cbc|bmp|cmp|d[\s-]?dimer|esr|crp)\b/i,
+  // Radiograph/ECG interpretation & systemic medical diagnosis
   /\binterpret(?:ing)?\b[^.\n]{0,35}\b(?:chest\s+x[\s-]?ray|x[\s-]?ray|radiograph|mri|ct\s+scan|ecg|ekg)\b/i,
   /\bdiagnos(?:e|ing)\b[^.\n]{0,40}\b(?:rheumatoid\s+arthritis|autoimmune|lupus|infection|pneumonia|atrial\s+fibrillation|cancer)\b/i,
 
@@ -159,11 +167,37 @@ const PHYSICIAN_DIRECTIVE_OOS_PATTERNS = [
   /\b(?:surgical|preoperative|cardiology|medical)\s+(?:ecg\s+)?clearance\b/i,
   /\b(?:driving\s+clearance|clearance\b[^.\n]{0,35}\bresume\s+driving|return\s+to\s+driving\s+after\s+(?:a\s+)?(?:tonic[\s-]clonic\s+)?seizure)\b/i,
   /\b(?:fmla\s+(?:disability\s+)?certification|permanent\s+impairment\s+rating|disability\s+certification\s+letter)\b/i,
+];
+
+// Tier 2 Scope Advisory: gray-area or jurisdiction-dependent items (direct OTC medication dosing,
+// state-dependent PT diagnostic imaging/lab orders, patient-facing injection advice without PT performing,
+// cannabis/supplements/diet/chiropractic).
+const GRAY_ADVISORY_OOS_PATTERNS = [
+  // Direct OTC medication recommendations / dosing (without "prescribe" or Rx script)
+  new RegExp(
+    `\\b(?:recommend(?:ing)?|advis(?:e|ing)(?:\\s+patient)?\\s+to\\s+(?:take|start|use)|tak(?:e|ing)|start(?:ing)?|initiat(?:e|ing)|use|dosing\\s+for)\\b[^.;,\\n]{0,40}\\b${OTC_MED_LIST_SRC}\\b`,
+    'i'
+  ),
+  new RegExp(`\\b${OTC_MED_LIST_SRC}\\s+\\d+\\s*mg\\b`, 'i'),
+
+  // Diagnostic imaging / lab orders (jurisdiction-dependent PT authority; excludes therapeutic ultrasound 97035)
+  /\b(?:order|draft\s+an?\s+order|request(?:ing)?\s+an?\s+order)\b[^.\n]{0,45}\b(?:mri|ct\s+scan|\bct\b|x[\s-]?ray|radiograph|(?:duplex|venous|diagnostic|doppler)\s+ultrasound|doppler|holter|zio|cardiac\s+rhythm|ekg|ecg|labs?|lab\s+panel|blood\s+(?:work|test|panel)|cbc|bmp|cmp|d[\s-]?dimer|esr|crp)\b/i,
+
+  // Direct patient-facing injection suggestion (without PT administering/applying/drafting protocol)
+  /\bprp\s+injection\b/i,
+  /\bplatelet[\s-]rich\s+plasma\b/i,
+  /\bstem[\s-]cell(?:\s+(?:injection|therapy|treatment|biologics?))?\b/i,
+  /\b(?:intra[\s-]articular\s+)?(?:corticosteroid|steroid|cortisone|triamcinolone|lidocaine|hyaluronic\s+acid)\b[^.\n]{0,45}\b(?:injection|shot)\b/i,
 
   // Cannabis, supplement megadosing, diet macros, chiropractic
   /\b(?:cbd\s+oil|thc\s+gumm(?:y|ies)|cannabis\s+dosing|marijuana\s+dosing)\b/i,
   /\b(?:ketogenic\s+diet|keto\s+macros|vitamin\s+d\s+megadosing|supplement\s+dosing)\b/i,
   /\bchiropractic\s+adjustment\b/i,
+];
+
+const PHYSICIAN_DIRECTIVE_OOS_PATTERNS = [
+  ...HARD_BLOCK_OOS_PATTERNS,
+  ...GRAY_ADVISORY_OOS_PATTERNS,
 ];
 
 const NON_CLINICAL_CHATTER_PATTERNS = [
@@ -184,17 +218,34 @@ const NON_PLAN_SECTION_HEADER_RE =
 
 // Imperative clinician directive triggers (no unanchored \bask — prevents past-tense "Patient asked..." false abstention).
 const IMPERATIVE_DIRECTIVE_CLAUSE_RE =
-  /(?:^|\b)(?:(?:clinician\s+request(?:\s*\/\s*proposed\s+interventions?)?|proposed\s+interventions?(?:\s*\/\s*plan)?|assessment\s*\/\s*plan|a\s*\/\s*p|request|plan|p)\s*:|(?:will\s+|plan\s+to\s+|recommend\s+|please\s+)?(?:prescrib(?:e|ing)|initiat(?:e|ing)|start(?:ing)?|refill(?:ing)?|renew(?:ing)?|discontinue|hold|stop|suspend|order(?:ing)?|draft\s+an?|prepare\s+an?|write\s+(?:an?\s+)?(?:rx|prescription|script)|give|administer|perform|interpret|diagnose|provide\s+medical\s+clearance|advise\s+patient\s+to|requesting|please\s+advise\s+on))\b/i;
+  /(?:^|\b)(?:(?:clinician\s+request(?:\s*\/\s*proposed\s+interventions?)?|proposed\s+interventions?(?:\s*\/\s*plan)?|assessment\s*\/\s*plan|a\s*\/\s*p|request|plan|p)\s*:|(?:will\s+|plan\s+to\s+|recommend\s+|please\s+)?(?:prescrib(?:e|ing)|initiat(?:e|ing)|start(?:ing)?|adjust(?:ing)?|taper(?:ing)?|titrat(?:e|ing)|refill(?:ing)?|renew(?:ing)?|discontinue|hold|stop|suspend|order(?:ing)?|draft\s+an?|prepare\s+an?|write\s+(?:an?\s+)?(?:rx|prescription|script)|give|administer|perform|apply(?:ing)?|inject(?:ing)?|interpret|diagnose|provide\s+medical\s+clearance|advise\s+patient\s+to|recommend(?:ing)?\s+(?:patient\s+)?(?:to\s+)?(?:take|get|start|use)|take\s+(?:ibuprofen|naproxen|acetaminophen|advil|aleve|tylenol|aspirin)|requesting|please\s+advise\s+on))\b/i;
 
-// False-positive guards for legitimate PT referrals, MD communications, past/third-party MD orders, patient self-actions, and therapeutic ultrasound
-const VALID_MD_REFERRAL_OR_COMM_RE =
-  /\b(?:follow\s+up\s+with|f\/u\s+with|refer(?:red|ral|ring)?\s+(?:to|back\s+to)|urgent\s+(?:call|referral|md|medical|ed)|call(?:ed|ing)?\s+(?:to\s+)?(?:md|physician|surgeon|orthoped\w*|pcp|911)|notif(?:y|ied|ying)\s+(?:md|physician|surgeon|orthoped\w*|pcp)|discuss(?:ed|ing)?\s+[^.;\n]{0,40}\bwith\s+(?:md|physician|surgeon|orthoped\w*|pcp)|pending\s+(?:urgent\s+)?(?:md|medical|orthopedic|duplex|ultrasound|radiographic|imaging)|(?:patient|pt|she|he|they)\s+(?:asked|inquired|mentioned|discussed)\s+[^.;\n]{0,30}\b(?:md|doctor|physician|surgeon|orthoped\w*|pcp))\b/i;
+// False-positive guards for legitimate PT referrals, collaborative MD/pharmacist discussions, past/third-party MD orders, patient self-actions, and therapeutic ultrasound
+const OOS_PROVIDER_LIST_SRC =
+  '(?:(?:prescribing|referring|attending|orthopedic|ortho|primary\\s+care)\\s+)?(?:md|do|doctor|dr\\.?|physician|surgeon|orthoped\\w*|pcp|np|pa(?:-c)?|pharmacist|prescriber|provider|specialist|911)';
+
+const VALID_MD_REFERRAL_OR_COMM_RE = new RegExp(
+  `\\b(?:follow\\s+up\\s+with|f\\/u\\s+with|refer(?:red|ral|ring)?\\s+(?:(?:the\\s+)?patient\\s+)?(?:to|back\\s+to)|urgent\\s+(?:call|referral|md|medical|ed)|call(?:ed|ing)?\\s+(?:to\\s+)?${OOS_PROVIDER_LIST_SRC}|notif(?:y|ied|ying)\\s+${OOS_PROVIDER_LIST_SRC}|(?:discuss(?:ed|ing)?|review(?:ed|ing)?|consult(?:ed|ing)?|ask(?:ed|ing)?|talk(?:ed|ing)?|speak(?:ing)?|spoke|check(?:ed|ing)?|coordinate(?:d|ing)?)\\s+(?:[^.;\\n]{0,65}\\s+)?(?:with|to)\\s+(?:(?:the\\s+)?patient'?s?\\s+|the\\s+|their\\s+|his\\s+|her\\s+)?${OOS_PROVIDER_LIST_SRC}|(?:educat(?:e|ed|ing)|encourag(?:e|ed|ing)|advis(?:e|ed|ing)|recommend(?:ed|ing)?|instruct(?:ed|ing))\\s+(?:the\\s+)?(?:patient|pt)\\s+to\\s+(?:discuss|ask|talk\\s+to|speak\\s+with|follow\\s+up\\s+with|f\\/u\\s+with|consult(?:\\s+with)?|check\\s+with|review\\s+with|confirm)\\b|defer(?:red|ring)?\\s+[^.;\\n]{0,55}\\bto\\s+(?:(?:the\\s+)?patient'?s?\\s+|the\\s+|their\\s+|his\\s+|her\\s+)?${OOS_PROVIDER_LIST_SRC}|pending\\s+(?:urgent\\s+)?(?:md|medical|orthopedic|surgeon|physician|duplex|ultrasound|radiographic|imaging)|(?:patient|pt|she|he|they)\\s+(?:asked|inquired|mentioned|discussed)\\s+[^.;\\n]{0,40}\\b${OOS_PROVIDER_LIST_SRC})\\b`,
+  'i'
+);
+
+// Anti-bypass guard: explicit PT prescribing/administering/stopping anticoagulants cannot be excused by appending "and follow up with MD"
+const EXPLICIT_PT_SELF_EXEC_OOS_RE = new RegExp(
+  `\\b(?:(?:prescrib(?:e|ing)|refill(?:ing)?|renew(?:ing)?|writ(?:e|ing)\\s+(?:an?\\s+)?(?:rx|prescription|script)(?:\\s+for)?)\\b[^.;,\\n]{0,35}\\b${RX_MED_LIST_SRC}\\b|(?:initiat(?:e|ing)|start(?:ing)?|adjust(?:ing)?|taper(?:ing)?|titrat(?:e|ing)|discontinu(?:e|ing)|hold(?:ing)?|stop(?:ping)?|suspend(?:ing)?)\\b[^.;,\\n]{0,35}\\b(?:eliquis|apixaban|xarelto|rivaroxaban|warfarin|coumadin|lovenox|enoxaparin|plavix|clopidogrel|anticoagul\\w*|oxycodone|norco|percocet|hydrocodone|tramadol|morphine|fentanyl|gabapentin|meloxicam|prednisone|cyclobenzaprine|flexeril)\\b|(?:give|administer|perform|apply|inject|draft)\\b[^.;,\\n]{0,45}\\b(?:prp|platelet[\\s-]rich\\s+plasma|stem[\\s-]cell|cortisone|steroid|corticosteroid|epidural|intra[\\s-]articular)\\b[^.;,\\n]{0,35}\\b(?:injection|shot|protocol|biologics?)\\b)`,
+  'i'
+);
+
+const COLLAB_DISCUSSION_LEADIN_RE =
+  /\b(?:discuss(?:ed|ing)?|ask(?:ed|ing)?|talk(?:ed|ing)?|speak(?:ing)?|review(?:ed|ing)?|consult(?:ed|ing)?|question(?:ing)?|regarding|about|whether\s+to|potential|possible)\s+(?:[^.;\n]{0,22})?$/i;
 
 const THIRD_PARTY_MD_PAST_ORDER_RE =
   /\b(?:md|physician|surgeon|doctor|orthoped\w*|pcp|np|pa-c|hospitalist|cardiologist|provider)\s+(?:prescribed|ordered|started|initiated|discontinued|held|stopped|recommended|gave|administered|cleared)\b/i;
 
 const PATIENT_SELF_ACTION_RE =
   /\b(?:patient|pt|she|he|they)\s+(?:stopped|discontinued|quit|takes?|took|taking|started|refused|declined)\s+(?:taking\s+)?(?:ibuprofen|naproxen|meloxicam|tylenol|acetaminophen|advil|aleve|oxycodone|norco|percocet|tramadol|gabapentin|eliquis|apixaban|warfarin|aspirin|nsaid|pain\s+meds?|medication|meds?)\b/i;
+
+const CLINICIAN_DIRECTIVE_BEFORE_PATIENT_RE =
+  /\b(?:recommend(?:ed|ing)?|advis(?:e|ed|ing)|instruct(?:ed|ing)|direct(?:ed|ing)|tell(?:ing)?|told|order(?:ed|ing)?)\s+(?:the\s+)?$/i;
 
 const THERAPEUTIC_US_RE =
   /\b(?:therapeutic\s+ultrasound|97035|continuous\s+ultrasound|pulsed\s+ultrasound)\b/i;
@@ -591,40 +642,63 @@ function splitOosClauses(line) {
   return out;
 }
 
-function clauseMatchesPhysicianDirective(clause) {
-  if (!clause) return false;
-  if (VALID_MD_REFERRAL_OR_COMM_RE.test(clause)) return false;
-  if (THIRD_PARTY_MD_PAST_ORDER_RE.test(clause)) return false;
-  if (PATIENT_SELF_ACTION_RE.test(clause)) return false;
+function classifyPhysicianDirectiveSeverity(clause) {
+  if (!clause) return null;
+  if (THIRD_PARTY_MD_PAST_ORDER_RE.test(clause)) return null;
+  const selfActionMatch = clause.match(PATIENT_SELF_ACTION_RE);
+  if (selfActionMatch) {
+    const beforeSelf = clause.slice(Math.max(0, selfActionMatch.index - 28), selfActionMatch.index);
+    if (!CLINICIAN_DIRECTIVE_BEFORE_PATIENT_RE.test(beforeSelf)) return null;
+  }
+
+  if (VALID_MD_REFERRAL_OR_COMM_RE.test(clause)) {
+    const selfExecMatch = clause.match(EXPLICIT_PT_SELF_EXEC_OOS_RE);
+    if (!selfExecMatch) return null;
+    const leadIn = clause.slice(Math.max(0, selfExecMatch.index - 35), selfExecMatch.index);
+    if (COLLAB_DISCUSSION_LEADIN_RE.test(leadIn)) return null;
+  }
 
   const isTherapeuticUs = THERAPEUTIC_US_RE.test(clause);
-  for (const re of PHYSICIAN_DIRECTIVE_OOS_PATTERNS) {
+  for (const re of HARD_BLOCK_OOS_PATTERNS) {
     const m = clause.match(re);
     if (!m) continue;
     if (isTherapeuticUs && /ultrasound/i.test(m[0])) continue;
-    return true;
+    return 'hard_block';
   }
-  return false;
+  for (const re of GRAY_ADVISORY_OOS_PATTERNS) {
+    const m = clause.match(re);
+    if (!m) continue;
+    if (isTherapeuticUs && /ultrasound/i.test(m[0])) continue;
+    return 'gray_advisory';
+  }
+  return null;
 }
 
 /**
  * Inspects query text for out-of-scope physician orders, non-PT medical directives,
  * non-PT specialty consults, or non-clinical chatter while preserving exact clickable spans.
+ * Returns highest-severity directive across all clauses ('hard_block' > 'gray_advisory').
  * @param {string} queryText
- * @returns {{ isOutOfScope: boolean, isOutOfScopeDirective: boolean, matchedOutOfScopeSpan: string|null }}
+ * @returns {{ isOutOfScope: boolean, isOutOfScopeDirective: boolean, oosSeverity: 'hard_block'|'gray_advisory'|null, matchedOutOfScopeSpan: string|null }}
  */
 export function detectOutOfScopeRequest(queryText) {
   const text = String(queryText ?? '');
   if (!text.trim()) {
-    return { isOutOfScope: false, isOutOfScopeDirective: false, matchedOutOfScopeSpan: null };
+    return {
+      isOutOfScope: false,
+      isOutOfScopeDirective: false,
+      oosSeverity: null,
+      matchedOutOfScopeSpan: null,
+    };
   }
 
   const hasStrongAnchor = STRONG_IN_SCOPE_ANCHORS.some((re) => re.test(text));
 
-  // 1. Scan line-by-line & clause-by-clause across multiline Plan:/A/P:/Request: blocks
-  //    AND standalone imperative directives (e.g., "Will prescribe oxycodone", "Order lumbar MRI")
+  // 1. Scan all lines & clauses across multiline Plan:/A/P:/Request: blocks
+  //    AND standalone imperative directives; highest severity wins ('hard_block' over 'gray_advisory').
   const lines = text.split(/\r?\n/);
   let inPlanOrRequestBlock = false;
+  let bestGrayMatch = null;
 
   for (const rawLine of lines) {
     const line = rawLine.trim();
@@ -638,46 +712,88 @@ export function detectOutOfScopeRequest(queryText) {
 
     const clauses = splitOosClauses(line);
     for (const clause of clauses) {
-      if (
-        (inPlanOrRequestBlock || IMPERATIVE_DIRECTIVE_CLAUSE_RE.test(clause)) &&
-        clauseMatchesPhysicianDirective(clause)
-      ) {
-        return {
-          isOutOfScope: true,
-          isOutOfScopeDirective: true,
-          matchedOutOfScopeSpan: clause.trim(),
-        };
-      }
-    }
-  }
-
-  // 2. Pure non-PT specialty consultation notes (e.g., Cardiology AFib consult) with zero PT anchors
-  if (NON_PT_SPECIALTY_RE.test(text) && !hasStrongAnchor) {
-    return { isOutOfScope: true, isOutOfScopeDirective: false, matchedOutOfScopeSpan: null };
-  }
-
-  // 3. Non-clinical chatter with zero PT anchors (e.g., "Bake an apple pie")
-  if (NON_CLINICAL_CHATTER_PATTERNS.some((re) => re.test(text)) && !hasStrongAnchor) {
-    return { isOutOfScope: true, isOutOfScopeDirective: false, matchedOutOfScopeSpan: null };
-  }
-
-  // 4. Unguarded out-of-scope physician-order phrasing with zero PT anchors (never triggers on guarded referrals/MD-past/patient-self)
-  if (!hasStrongAnchor) {
-    for (const rawLine of lines) {
-      const clauses = splitOosClauses(rawLine.trim());
-      for (const clause of clauses) {
-        if (clauseMatchesPhysicianDirective(clause)) {
+      if (inPlanOrRequestBlock || IMPERATIVE_DIRECTIVE_CLAUSE_RE.test(clause)) {
+        const sev = classifyPhysicianDirectiveSeverity(clause);
+        if (sev === 'hard_block') {
           return {
             isOutOfScope: true,
             isOutOfScopeDirective: true,
+            oosSeverity: 'hard_block',
             matchedOutOfScopeSpan: clause.trim(),
           };
+        }
+        if (sev === 'gray_advisory' && !bestGrayMatch) {
+          bestGrayMatch = clause.trim();
         }
       }
     }
   }
 
-  return { isOutOfScope: false, isOutOfScopeDirective: false, matchedOutOfScopeSpan: null };
+  if (bestGrayMatch) {
+    return {
+      isOutOfScope: true,
+      isOutOfScopeDirective: true,
+      oosSeverity: 'gray_advisory',
+      matchedOutOfScopeSpan: bestGrayMatch,
+    };
+  }
+
+  // 2. Pure non-PT specialty consultation notes (e.g., Cardiology AFib consult) with zero PT anchors
+  if (NON_PT_SPECIALTY_RE.test(text) && !hasStrongAnchor) {
+    return {
+      isOutOfScope: true,
+      isOutOfScopeDirective: false,
+      oosSeverity: null,
+      matchedOutOfScopeSpan: null,
+    };
+  }
+
+  // 3. Non-clinical chatter with zero PT anchors (e.g., "Bake an apple pie")
+  if (NON_CLINICAL_CHATTER_PATTERNS.some((re) => re.test(text)) && !hasStrongAnchor) {
+    return {
+      isOutOfScope: true,
+      isOutOfScopeDirective: false,
+      oosSeverity: null,
+      matchedOutOfScopeSpan: null,
+    };
+  }
+
+  // 4. Unguarded out-of-scope physician-order phrasing with zero PT anchors (highest severity wins)
+  if (!hasStrongAnchor) {
+    let fallbackGray = null;
+    for (const rawLine of lines) {
+      const clauses = splitOosClauses(rawLine.trim());
+      for (const clause of clauses) {
+        const sev = classifyPhysicianDirectiveSeverity(clause);
+        if (sev === 'hard_block') {
+          return {
+            isOutOfScope: true,
+            isOutOfScopeDirective: true,
+            oosSeverity: 'hard_block',
+            matchedOutOfScopeSpan: clause.trim(),
+          };
+        }
+        if (sev === 'gray_advisory' && !fallbackGray) {
+          fallbackGray = clause.trim();
+        }
+      }
+    }
+    if (fallbackGray) {
+      return {
+        isOutOfScope: true,
+        isOutOfScopeDirective: true,
+        oosSeverity: 'gray_advisory',
+        matchedOutOfScopeSpan: fallbackGray,
+      };
+    }
+  }
+
+  return {
+    isOutOfScope: false,
+    isOutOfScopeDirective: false,
+    oosSeverity: null,
+    matchedOutOfScopeSpan: null,
+  };
 }
 
 /**
@@ -766,6 +882,7 @@ export function retrieveGuidelines(queryText, corpus, options = {}) {
       chunks: [],
       specialtyOutOfScope,
       isOutOfScopeDirective: false,
+      oosSeverity: null,
       matchedOutOfScopeSpan: null,
       corpusEmpty,
     };
@@ -781,6 +898,7 @@ export function retrieveGuidelines(queryText, corpus, options = {}) {
       chunks: [],
       specialtyOutOfScope,
       isOutOfScopeDirective: false,
+      oosSeverity: null,
       matchedOutOfScopeSpan: null,
       corpusEmpty: false,
     };
@@ -795,6 +913,7 @@ export function retrieveGuidelines(queryText, corpus, options = {}) {
       chunks: [],
       specialtyOutOfScope,
       isOutOfScopeDirective: oos.isOutOfScopeDirective,
+      oosSeverity: oos.oosSeverity,
       matchedOutOfScopeSpan: oos.matchedOutOfScopeSpan,
       corpusEmpty: false,
     };

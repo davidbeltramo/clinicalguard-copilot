@@ -130,10 +130,10 @@ To make sure rule changes don't silently break safety triage or create alert fat
 | FHIR R4, error fallback & Worker security | P0 | 6 / 6 | 3 | 0 | PASS |
 | **Total** | **P0 + P1** | **100 / 100** | **45** | **0** | **RELEASE_READY** |
 
-Companion automated checks (`216/216` total across all 5 suites — `186/186` in `npm test` plus `30/30` in `eval:30`, enforced automatically via [`.github/workflows/ci.yml`](.github/workflows/ci.yml)):
+Companion automated checks (`219/219` total across all 5 suites — `189/189` in `npm test` plus `30/30` in `eval:30`, enforced automatically via [`.github/workflows/ci.yml`](.github/workflows/ci.yml)):
 * **6/6 mutation checks (`npm run test:mutants`):** Deliberately breaks six rules (`M1`–`M6`: false alarm injection, citation wipe, PHI bypass, +1 unit billing error, CPT grounding bypass, and Home Health G-code grounding bypass) to confirm the eval runner actually catches regressions instead of passing vacuously.
 * **25/25 Worker & PHI parity tests (`npm run test:worker`):** Verifies the optional Cloudflare Worker rejects the exact same PHI patterns as the browser (`HTTP 422`), enforces nested POC and guideline-domain parity, normalizes numeric inputs cleanly, strips Home Health fields on Outpatient requests, enforces CORS and rate limits, and blocks invalid model paths.
-* **55/55 free-text resilience & adversarial regression tests (`npm run test:freetext`):** Tests natural free-text clinical notes across all 11 red-flag domains, negation and conditional-education boundaries, diagnosis-driven precaution detection, hostile extraction overrides, FHIR status containment, and blank-sandbox edge cases.
+* **58/58 free-text resilience & adversarial regression tests (`npm run test:freetext`):** Tests natural free-text clinical notes across all 11 red-flag domains, negation and conditional-education boundaries, pinned vs. auto-inferred THA precaution tiering, DVT escalation tiering with FHIR `CarePlan` hold, 3-tier out-of-scope Plan logic, hostile extraction overrides, FHIR status containment, and blank-sandbox edge cases.
 * **30/30 baseline suite (`npm run eval:30`):** Earlier regression set maintained for backward compatibility (`30 / 30`).
 
 ---
@@ -167,7 +167,7 @@ ClinicalGuard is structured around the four statutory criteria for Non-Device Cl
 Requires Node.js (for tests) and Python or any static file server (to serve locally). Zero `npm install` step needed.
 
 ```bash
-# Run the full test stack (186/186: 100 eval + 6 mutants + 25 Worker/PHI + 55 free-text)
+# Run the full test stack (189/189: 100 eval + 6 mutants + 25 Worker/PHI + 58 free-text)
 # Strictly read-only on eval/eval_scorecard.json
 npm test
 
@@ -176,8 +176,8 @@ npm run eval          # 100-case synthetic eval suite (read-only)
 npm run eval:write    # 100-case eval suite + explicit refresh of eval/eval_scorecard.json
 npm run test:mutants  # 6/6 mutation harness checks (M1-M6)
 npm run test:worker   # 25/25 Worker & client-server PHI parity tests
-npm run test:freetext # 55/55 free-text resilience & adversarial regression tests
-npm run eval:30       # 30/30 legacy baseline regression suite (216/216 total with npm test)
+npm run test:freetext # 58/58 free-text resilience & adversarial regression tests
+npm run eval:30       # 30/30 legacy baseline regression suite (219/219 total with npm test)
 
 # Serve the app locally at http://127.0.0.1:8788
 npm run serve

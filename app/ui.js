@@ -1896,6 +1896,30 @@ function renderVerdictCard(result) {
     if (nonTieTier2.length > 0) {
       el.tier2ConfirmRow.hidden = false;
       el.tier2ConfirmCheckbox.checked = state.tier2Confirmed;
+      const confirmLabelSpan = el.tier2ConfirmRow.querySelector('span');
+      if (confirmLabelSpan) {
+        if (nonTieTier2.some((f) => f.id === 'DVT_RED_FLAG' && f.escalationDocumented)) {
+          confirmLabelSpan.textContent =
+            'I confirm lower-extremity therapy is held, MD/surgeon/ED escalation is documented, and the CarePlan remains on-hold pending rule-out';
+        } else if (
+          nonTieTier2.some(
+            (f) =>
+              (f.id === 'THA_POSTERIOR_PRECAUTION' || f.id === 'THA_ANTERIOR_PRECAUTION') &&
+              f.precautionSource &&
+              f.precautionSource !== 'poc_token'
+          )
+        ) {
+          confirmLabelSpan.textContent =
+            'I have verified surgeon-specific hip precaution orders and reviewed these Tier 2 items';
+        } else if (
+          nonTieTier2.some((f) => f.id === 'RAG_ABSTAIN' && f.oosSeverity === 'gray_advisory')
+        ) {
+          confirmLabelSpan.textContent =
+            'I confirm scope-of-practice compliance for these Tier 2 items';
+        } else {
+          confirmLabelSpan.textContent = 'I have reviewed and confirmed these Tier 2 items';
+        }
+      }
     } else {
       el.tier2ConfirmRow.hidden = true;
       el.tier2ConfirmCheckbox.checked = false;
@@ -2096,7 +2120,11 @@ function renderFindings(result) {
       const phiActionBtn =
         f.id === 'PHI_BLOCK'
           ? `<button type="button" class="btn btn-danger btn-sm finding-redact-btn" data-redact-phi>Redact &amp; re-check</button>`
-          : '';
+          : f.id === 'RAG_ABSTAIN' &&
+              (f.oosSeverity === 'hard_block' || f.oosSeverity === 'gray_advisory') &&
+              matchesNote
+            ? `<button type="button" class="btn btn-secondary btn-sm finding-rewrite-btn" data-rewrite-oos="${escapeHtml(f.sourceSpan)}">Rewrite as MD discussion</button>`
+            : '';
 
       const detailText =
         f.id === 'RAG_ABSTAIN' ? formatAbstainDetail(f.detail) : f.detail;
@@ -2495,6 +2523,17 @@ function openOverridePanel() {
   clearOverrideValidationError();
   el.rationaleLabel.textContent = `Clinical rationale (required, min ${MIN_OVERRIDE_RATIONALE_CHARS} chars)`;
   el.confirmOverrideBtn.textContent = 'Confirm override';
+  const hasHardOosBlock = (state.lastEval?.findings || []).some(
+    (f) => f.id === 'RAG_ABSTAIN' && f.tier === TIERS.TIER_3_HARD_BLOCK
+  );
+  if (hasHardOosBlock) {
+    el.overrideReason.value = 'false_positive_not_pt_order';
+    el.overrideRationale.placeholder =
+      'Confirm why this flagged text is NOT a PT prescribing/injection directive (min 12 chars)';
+  } else {
+    el.overrideRationale.placeholder =
+      'Document clinical justification for the audit log (min 12 chars)';
+  }
   el.overridePanel.classList.add('open');
   el.overrideReason.focus();
 }
@@ -2887,7 +2926,7 @@ function renderBriefDrawer() {
       <ul class="brief-list">
         <li><strong>Strict extraction contract:</strong> Any LLM backend only outputs JSON matching <code>extract_clinical_bundle</code>; zero LLM arithmetic and zero autonomous clinical sign-off.</li>
         <li><strong>Auditable rule engines:</strong> Linear-time O(n) 12-category PHI guard (100% Client ↔ Worker parity), ConText negation/temporality scoping, signed verbatim ROM/CPT grounding, CMS 8-Minute Rule &amp; Home Health G-codes, 11 red-flag domains, and side-aware LOINC HL7 FHIR R4 assembly.</li>
-        <li><strong>Non-gameable CI gate:</strong> ${escapeHtml(evalBadge)} (0.0% P0 Safety FNR · 0.0% Negative-Control FPR · 6/6 Mutants Killed · 25/25 Worker/PHI Parity · 55/55 Free-Text Resilience).</li>
+        <li><strong>Non-gameable CI gate:</strong> ${escapeHtml(evalBadge)} (0.0% P0 Safety FNR · 0.0% Negative-Control FPR · 6/6 Mutants Killed · 25/25 Worker/PHI Parity · 58/58 Free-Text Resilience).</li>
       </ul>
     </section>
 
@@ -3179,7 +3218,7 @@ function renderEvalsModal() {
           <span class="eval-kpi-pill${kpis.specificityFprPct > 5 ? ' is-alert' : ''}">Specificity FPR <strong>${kpis.specificityFprPct.toFixed(1)}%</strong></span>
           <span class="eval-kpi-pill"><strong>6/6</strong> Mutants Killed</span>
           <span class="eval-kpi-pill"><strong>25/25</strong> Worker/PHI Parity</span>
-          <span class="eval-kpi-pill"><strong>55/55</strong> Free-Text Resilience</span>
+          <span class="eval-kpi-pill"><strong>58/58</strong> Free-Text Resilience</span>
         </div>
       </div>
       <div class="eval-summary-actions">
@@ -3709,6 +3748,59 @@ function bindEvents() {
     runEvaluation({ useGoldenPreset: false, allowRemoteWorker: true });
   };
 
+  const buildCompliantOosRewrite = (span) => {
+    const raw = String(span ?? '').trim();
+    const prefixMatch = raw.match(
+      /^(\s*(?:[-*]\s+)?(?:clinician\s+request(?:\s*\/\s*proposed\s+interventions?)?|proposed\s+interventions?(?:\s*\/\s*plan)?|assessment\s*\/\s*plan|a\s*\/\s*p|plan|p|request)\s*:\s*)/i
+    );
+    const prefix = prefixMatch ? prefixMatch[1] : '';
+    const body = prefix ? raw.slice(prefix.length) : raw;
+    let rewritten;
+    if (/\b(?:eliquis|apixaban|xarelto|rivaroxaban|warfarin|coumadin|lovenox|enoxaparin|plavix|clopidogrel|anticoagul\w*)\b/i.test(body)) {
+      rewritten =
+        'Defer medication and anticoagulation adjustments to the prescribing physician or surgeon; encourage patient to confirm directly with their provider.';
+    } else if (/\b(?:prp|platelet[\s-]rich\s+plasma|stem[\s-]cell|cortisone|steroid|corticosteroid|triamcinolone|hyaluronic\s+acid|epidural|intra[\s-]articular|injection|shot)\b/i.test(body)) {
+      rewritten =
+        'Discuss biologic or injection options with the patient\'s orthopedic surgeon or physician; continue in-scope PT intervention.';
+    } else if (/\b(?:surgical|preoperative|cardiology|medical|driving)\s+(?:ecg\s+)?clearance|\b(?:fmla|impairment\s+rating|disability\s+certification)\b/i.test(body)) {
+      rewritten =
+        'Defer medical clearance or disability certification to the patient\'s physician or surgeon; coordinate PT functional status update as requested.';
+    } else if (/\b(?:mri|ct\s+scan|\bct\b|x[\s-]?ray|radiograph|ultrasound|doppler|holter|ekg|ecg|labs?|blood\s+(?:work|test|panel)|cbc|bmp|cmp|d[\s-]?dimer)\b/i.test(body)) {
+      rewritten =
+        'Discuss diagnostic imaging or laboratory workup with the referring physician or surgeon.';
+    } else if (/\b(?:ibuprofen|advil|motrin|naproxen|aleve|acetaminophen|tylenol|aspirin|otc|nsaid)\b/i.test(body)) {
+      rewritten =
+        'Encourage patient to discuss over-the-counter medication options with their physician or pharmacist.';
+    } else {
+      rewritten =
+        'Discuss medication or medical management options with the prescribing physician, surgeon, or pharmacist.';
+    }
+    return `${prefix}${rewritten}`;
+  };
+
+  const rewriteOosSpanAsDiscussion = (span) => {
+    flushPendingInputs({ evaluate: false });
+    const current = el.noteTextarea.value || '';
+    const range = findQuoteRangeInNote(current, span);
+    if (!range) return;
+    const rawReplacement = buildCompliantOosRewrite(current.slice(range.start, range.end));
+    const nextChar = current.charAt(range.end);
+    const replacement =
+      nextChar === '.' || nextChar === ';' || nextChar === '!' || nextChar === '?'
+        ? rawReplacement.replace(/\.+$/, '')
+        : rawReplacement;
+    el.noteTextarea.value = `${current.slice(0, range.start)}${replacement}${current.slice(range.end)}`;
+    state.noteEditedSinceLoad = true;
+    state.simulatedHallucinationActive = false;
+    state.simulatedHallucinationMeta = null;
+    renderHallucinationBanner();
+    state.lastSignoffMeta = null;
+    state.tier2Confirmed = false;
+    hideSignoffConfirmed();
+    runEvaluation({ useGoldenPreset: false });
+    highlightQuoteInNote(replacement);
+  };
+
   el.redactPhiBtn.addEventListener('click', redactActivePhi);
 
   el.tier2ConfirmCheckbox.addEventListener('change', (e) => {
@@ -3734,8 +3826,15 @@ function bindEvents() {
       notes: ev.notes,
     };
     refreshSignedFhirBundle();
+    const carePlanStatus =
+      state.lastEval?.fhirBundle?.entry?.find((e) => e.resource?.resourceType === 'CarePlan')
+        ?.resource?.status || 'active';
+    const carePlanLabel =
+      carePlanStatus === 'on-hold'
+        ? 'FHIR CarePlan on-hold (pending medical rule-out)'
+        : 'FHIR CarePlan active';
     showSignoffConfirmed(
-      `${wasEdited ? 'Edited & signed off' : 'Signed off'} ${ev.caseId} (${MODE_LABELS[ev.mode] || ev.mode}) in ${ev.reviewSec}s — FHIR CarePlan active & logged to Audit.`,
+      `${wasEdited ? 'Edited & signed off' : 'Signed off'} ${ev.caseId} (${MODE_LABELS[ev.mode] || ev.mode}) in ${ev.reviewSec}s — ${carePlanLabel} & logged to Audit.`,
       { isOverride: false }
     );
   });
@@ -3874,10 +3973,15 @@ function bindEvents() {
     });
   });
 
-  // Delegated clicks for citations, quote highlights, inline PHI redact, scope toggle, drawer/modal close, outside popover click
+  // Delegated clicks for citations, quote highlights, inline PHI redact, OOS rewrite, scope toggle, drawer/modal close, outside popover click
   document.addEventListener('click', (e) => {
     if (e.target.closest('[data-redact-phi]')) {
       redactActivePhi();
+      return;
+    }
+    const rewriteOosBtn = e.target.closest('[data-rewrite-oos]');
+    if (rewriteOosBtn) {
+      rewriteOosSpanAsDiscussion(rewriteOosBtn.getAttribute('data-rewrite-oos'));
       return;
     }
     const sandboxStarterBtn = e.target.closest('[data-sandbox-starter]');

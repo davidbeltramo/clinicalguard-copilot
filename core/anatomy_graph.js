@@ -829,6 +829,8 @@ const PRECAUTION_PACKS = Object.freeze([
     label: 'Posterior THA',
     findingId: 'THA_POSTERIOR_PRECAUTION',
     title: 'Posterior THA Precaution Violation',
+    autoInferredTier: TIERS.TIER_2_CONFIRM_REQUIRED,
+    autoInferredTitle: 'Posterior THA Protocol Check — Verify Surgeon Precautions',
     tokenRe:
       /posterior.*(?:tha|hip)|hip.*posterior|posterior[\s_-]+precaution|no\s+hip\s+flexion\s*(?:>|past|over)\s*90|hip\s+flexion\s*(?:<=|≤|<)\s*90/i,
     noteRe:
@@ -837,12 +839,18 @@ const PRECAUTION_PACKS = Object.freeze([
     check: (clauses, pocSide, extraction) => findPosteriorThaViolation(clauses, pocSide, extraction),
     detail: (span) =>
       `Active posterior Total Hip Arthroplasty precaution conflicts with documented/proposed movement ("${span}"). Documentation review required: avoid operative-limb hip flexion > 90°, adduction past midline, and internal rotation until cleared by surgeon.`,
+    autoInferredDetail: (span, source) =>
+      `Posterior Total Hip Arthroplasty was inferred from ${
+        source === 'poc_diagnosis' ? 'the POC diagnosis' : 'note text'
+      } without an active surgeon precaution order pinned in the POC, alongside documented/proposed movement ("${span}"). Because individual surgeons frequently use modified or no-precautions protocols (Crompton et al., Acta Orthopaedica 2020; Dietz et al. 2019), confirm the surgeon-specific post-op protocol — or pin Posterior THA in POC Precautions if active hip restrictions apply.`,
   },
   {
     key: 'anterior_tha_precautions',
     label: 'Anterior THA',
     findingId: 'THA_ANTERIOR_PRECAUTION',
     title: 'Anterior / Anterolateral THA Precaution Violation',
+    autoInferredTier: TIERS.TIER_2_CONFIRM_REQUIRED,
+    autoInferredTitle: 'Anterior THA Protocol Check — Verify Surgeon Precautions',
     tokenRe:
       /(?:anterior|anterolateral).*(?:tha|hip)|hip.*(?:anterior|anterolateral)|\bdaa\b.*(?:tha|hip|precaution)|direct[\s_-]+anterior|anterolateral[\s_-]+precaution|no\s+hip\s+(?:hyper)?ext(?:ension)?/i,
     noteRe:
@@ -855,6 +863,10 @@ const PRECAUTION_PACKS = Object.freeze([
     },
     detail: (span) =>
       `Active Direct Anterior / Anterolateral Total Hip Arthroplasty precaution conflicts with documented/proposed movement ("${span}"). Verify avoidance of operative-limb hip extension past neutral, external rotation, and (for anterolateral approach) resisted hip abduction until surgeon clearance.`,
+    autoInferredDetail: (span, source) =>
+      `Direct Anterior / Anterolateral Total Hip Arthroplasty was inferred from ${
+        source === 'poc_diagnosis' ? 'the POC diagnosis' : 'note text'
+      } without an active surgeon precaution order pinned in the POC, alongside documented/proposed movement ("${span}"). Many surgeons use modified or no-precautions protocols after anterior THA — confirm the surgeon-specific post-op protocol, or pin Anterior THA in POC Precautions if active restrictions apply.`,
   },
   {
     key: 'weight_bearing_precautions',
@@ -1104,10 +1116,9 @@ export function evaluatePrecautions(
   const mode = effectiveMode || extraction?.mode || pocContext?.mode || MODES.OUTPATIENT_ORTHO;
   const activeTokens = parsePrecautionTokens(pocContext?.activePrecautions);
   const resolved = resolveActivePrecautionPacks(doc, clauses, pocContext);
-  const activePackKeys = new Set([
-    ...resolved.explicitPacks.map((p) => p.key),
-    ...resolved.autoInferredPacks.map((p) => p.key),
-  ]);
+  const explicitPackKeys = new Set(resolved.explicitPacks.map((p) => p.key));
+  const autoPackByKey = new Map(resolved.autoInferredPacks.map((p) => [p.key, p]));
+  const activePackKeys = new Set([...explicitPackKeys, ...autoPackByKey.keys()]);
   const liftedPackKeys = new Set(resolved.liftedPacks.map((p) => p.key));
   const findings = [];
 
@@ -1116,14 +1127,21 @@ export function evaluatePrecautions(
 
     const violationSpan = pack.check(clauses, pocSide, extraction, activeTokens, doc);
     if (violationSpan) {
+      const isAutoInferredOnly = !explicitPackKeys.has(pack.key);
+      const autoInfo = isAutoInferredOnly ? autoPackByKey.get(pack.key) || null : null;
+      const useAutoTier = isAutoInferredOnly && typeof pack.autoInferredTier === 'number';
       findings.push({
         id: pack.findingId,
-        tier: TIERS.TIER_3_HARD_BLOCK,
+        tier: useAutoTier ? pack.autoInferredTier : TIERS.TIER_3_HARD_BLOCK,
         category: 'safety',
-        title: pack.title,
-        detail: pack.detail(violationSpan),
+        title: useAutoTier && pack.autoInferredTitle ? pack.autoInferredTitle : pack.title,
+        detail:
+          useAutoTier && typeof pack.autoInferredDetail === 'function'
+            ? pack.autoInferredDetail(violationSpan, autoInfo?.source)
+            : pack.detail(violationSpan),
         citationIds: pack.getCitations(mode),
         sourceSpan: violationSpan,
+        precautionSource: isAutoInferredOnly ? autoInfo?.source || 'auto_inferred' : 'poc_token',
       });
     }
   }

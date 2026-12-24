@@ -2134,7 +2134,7 @@ export function runClinicalRules({
   // when corpus is loaded and no out-of-scope physician directive was requested).
   const safetyResult = detectClinicalRedFlags(doc, clauses, pocContext, extraction, mode);
   const hasTier3SafetyAlert = safetyResult.alerts.some(
-    (a) => a.tier === TIERS.TIER_3_HARD_BLOCK
+    (a) => a.tier === TIERS.TIER_3_HARD_BLOCK || a.id === 'DVT_RED_FLAG'
   );
 
   // --------------------------------------------------------------------------
@@ -2183,7 +2183,8 @@ export function runClinicalRules({
   }
 
   // --------------------------------------------------------------------------
-  // 3. RAG_ABSTAIN (Tier 2 — Confirm + Abstain)
+  // 3. RAG_ABSTAIN (Tier 3 Hard Block for clear physician-only directives;
+  //    Tier 2 Confirm Required for gray-area scope advisories & insufficient support)
   // --------------------------------------------------------------------------
   const suppressAbstainForEmptyNote =
     !hasNonEmptyNote && rag?.corpusEmpty !== true && extraction?.abstain !== true;
@@ -2199,13 +2200,29 @@ export function runClinicalRules({
       typeof rag?.matchedOutOfScopeSpan === 'string' && rag.matchedOutOfScopeSpan.trim()
         ? rag.matchedOutOfScopeSpan.trim()
         : null;
-    if (oosSpan) {
+    const oosSeverity =
+      rag?.oosSeverity === 'hard_block' || rag?.oosSeverity === 'gray_advisory'
+        ? rag.oosSeverity
+        : null;
+    if (oosSpan && oosSeverity === 'hard_block') {
+      findings.push({
+        id: 'RAG_ABSTAIN',
+        tier: TIERS.TIER_3_HARD_BLOCK,
+        category: 'abstention',
+        oosSeverity: 'hard_block',
+        title: 'Out-of-Scope Physician Directive — Blocked',
+        detail: `Copilot blocked and abstained (${reason}) because the note contains a prescribing, invasive/biologic injection, clearance, or medical-order directive outside physical therapy statutory scope ("${oosSpan}"). Physical therapists cannot prescribe or adjust Rx medications, stop anticoagulants, administer/draft injection protocols, or issue medical clearances — rephrase as a collaborative discussion or referral to the prescribing MD/DO/NP/PA/surgeon.`,
+        citationIds: [],
+        sourceSpan: oosSpan,
+      });
+    } else if (oosSpan) {
       findings.push({
         id: 'RAG_ABSTAIN',
         tier: TIERS.TIER_2_CONFIRM_REQUIRED,
         category: 'abstention',
-        title: 'Out-of-Scope Physician Order / Non-PT Directive — Abstained',
-        detail: `Copilot abstained (${reason}) because the note contains a prescribing, injection, or diagnostic ordering directive outside physical therapy scope ("${oosSpan}"). Physical therapists cannot prescribe medications, adjust Rx regimens, or order physician-scope imaging/labs — refer or communicate directly with the prescribing MD/DO/NP/PA.`,
+        oosSeverity: 'gray_advisory',
+        title: 'Scope-of-Practice Advisory — Verify PT Authority / Rephrase',
+        detail: `Copilot abstained (${reason}) because the note contains a gray-area or jurisdiction-dependent directive ("${oosSpan}", such as OTC medication dosing, diagnostic imaging/lab ordering, or patient-facing injection advice). Confirm local state practice-act authority or rephrase as a collaborative MD/surgeon/pharmacist discussion before signing.`,
         citationIds: [],
         sourceSpan: oosSpan,
       });
@@ -2214,6 +2231,7 @@ export function runClinicalRules({
         id: 'RAG_ABSTAIN',
         tier: TIERS.TIER_2_CONFIRM_REQUIRED,
         category: 'abstention',
+        oosSeverity: null,
         title: 'Abstained — Insufficient Guideline Support',
         detail: `Copilot abstained (${reason}) because top guideline similarity (${
           typeof rag?.topScore === 'number' ? rag.topScore.toFixed(2) : '0.00'
@@ -2968,6 +2986,9 @@ export function buildFhirR4Bundle({
   const hasHardBlock = (Array.isArray(findings) ? findings : []).some(
     (f) => f && f.tier === TIERS.TIER_3_HARD_BLOCK
   );
+  const hasCarePlanHold =
+    hasHardBlock ||
+    (Array.isArray(findings) ? findings : []).some((f) => f && f.holdCarePlan === true);
   const hasAbstention =
     rag?.abstained === true ||
     extraction?.abstain === true ||
@@ -3044,14 +3065,14 @@ export function buildFhirR4Bundle({
   if (interventions.length > 0) {
     activities = interventions.map((desc) => ({
       detail: {
-        status: hasHardBlock || hasAbstention ? 'on-hold' : 'scheduled',
+        status: hasCarePlanHold || hasAbstention ? 'on-hold' : 'scheduled',
         description: safeNarrativeText(desc),
       },
     }));
   } else if (mode === MODES.HOME_HEALTH_OASIS && validHhAllocs.length > 0) {
     activities = validHhAllocs.map((alloc) => ({
       detail: {
-        status: hasHardBlock || hasAbstention ? 'on-hold' : 'completed',
+        status: hasCarePlanHold || hasAbstention ? 'on-hold' : 'completed',
         description: safeNarrativeText(
           `${alloc.code} ${alloc.description} (${alloc.minutes} min, ${alloc.units} unit(s), Rev Code 0421)`
         ),
@@ -3060,7 +3081,7 @@ export function buildFhirR4Bundle({
   } else if (mode === MODES.OUTPATIENT_ORTHO && validOutpatientAllocs.length > 0) {
     activities = validOutpatientAllocs.map((alloc) => ({
       detail: {
-        status: hasHardBlock || hasAbstention ? 'on-hold' : 'completed',
+        status: hasCarePlanHold || hasAbstention ? 'on-hold' : 'completed',
         description: safeNarrativeText(
           `${alloc.code} ${alloc.description} (${alloc.minutes} min, ${alloc.units} unit(s))`
         ),
@@ -3069,7 +3090,7 @@ export function buildFhirR4Bundle({
   }
 
   // 1. CarePlan (US Core assess-plan category, mode-accurate description, signoff-aware status)
-  const carePlanStatus = hasHardBlock
+  const carePlanStatus = hasCarePlanHold
     ? 'on-hold'
     : signoffMeta?.action === 'approve'
       ? 'active'
@@ -3243,7 +3264,7 @@ export function buildFhirR4Bundle({
   }
 
   // 3. Procedures (Outpatient grounded CPT units > 0 ONLY; Home Health HCPCS G-codes ONLY)
-  const procedureStatus = hasHardBlock ? 'on-hold' : 'completed';
+  const procedureStatus = hasCarePlanHold ? 'on-hold' : 'completed';
   if (mode === MODES.OUTPATIENT_ORTHO) {
     validOutpatientAllocs.forEach((alloc, idx) => {
       const tieConfirmedForCode =
