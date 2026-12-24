@@ -284,6 +284,7 @@ const state = {
   lastFocusedChunkId: null,
   activeDialog: null,
   lastTriggerEl: null,
+  settingsTriggerEl: null,
   evalSeq: 0,
 };
 
@@ -350,7 +351,7 @@ function cacheDom() {
     'resetHallucinationBtn',
     'noteTextarea',
     'liveCheckHint',
-    'runLiveAiBtn',
+    'switchEngineLink',
     'checkNoteBtn',
     'verdictCard',
     'tierPill',
@@ -926,6 +927,11 @@ function syncEngineModeUI() {
   el.engineByokBtn.classList.toggle('active', isByok);
   el.engineByokBtn.setAttribute('aria-pressed', String(isByok));
   el.byokConfig.hidden = !isByok;
+  el.settingsBtn.classList.toggle('is-live-ai', isByok);
+  el.settingsBtn.title = isByok ? 'Engine settings (Live AI active)' : 'Engine settings';
+  if (el.switchEngineLink) {
+    el.switchEngineLink.textContent = isByok ? 'Switch to local' : 'Try live AI';
+  }
 
   if (!isByok) {
     el.byokStatus.textContent = 'Local deterministic active';
@@ -1466,15 +1472,10 @@ async function runEvaluation({
   useGoldenPreset = false,
   reuseExtraction = false,
   allowRemoteWorker = false,
-  forceRemoteWorker = false,
   simulatedHallucinationOverride = null,
   statusHint = null,
 } = {}) {
   const seq = ++state.evalSeq;
-  if (el.runLiveAiBtn) {
-    el.runLiveAiBtn.disabled = false;
-    el.runLiveAiBtn.textContent = 'Run live AI';
-  }
   state.noteText = el.noteTextarea.value || '';
   el.wordCount.textContent = `${countWords(state.noteText)} words`;
 
@@ -1509,18 +1510,16 @@ async function runEvaluation({
         : engineLabel === 'simulated_hostile_llm'
           ? 'Hostile simulated LLM payload · hallucinations blocked locally'
           : 'Auto-checks locally as you type';
-  } else if (state.aiMode === 'byok' || forceRemoteWorker) {
+  } else if (state.aiMode === 'byok') {
     if (phiPreview.blocked) {
       engineLabel = 'byok_blocked_by_phi_guard';
       footerHint = 'Outbound API blocked by local PHI guard · previewing locally';
     } else if (!phiPreview.redactedText.trim()) {
       engineLabel = 'deterministic_local';
-      footerHint = forceRemoteWorker
-        ? 'Enter a synthetic note, then click Run live AI'
-        : 'Enter a synthetic note, then click Check note for Live Worker';
-    } else if (!allowRemoteWorker && !forceRemoteWorker) {
+      footerHint = 'Enter a synthetic note, then click Check note for Live Worker';
+    } else if (!allowRemoteWorker) {
       engineLabel = 'deterministic_local';
-      footerHint = 'Edited locally · click Check note or Run live AI';
+      footerHint = 'Edited locally · click Check note to run Live Worker';
     } else if (!state.byokEndpoint.trim()) {
       engineLabel = 'deterministic_local';
       footerHint = 'No Worker URL set — checked locally ($0)';
@@ -1545,10 +1544,6 @@ async function runEvaluation({
       renderFindings(previewResult);
       renderVerifiedData(previewResult);
       renderFooterButtons(previewResult);
-      if (el.runLiveAiBtn) {
-        el.runLiveAiBtn.disabled = true;
-        el.runLiveAiBtn.textContent = 'Running live AI…';
-      }
       el.liveCheckHint.textContent = 'Sending redacted note to Worker proxy…';
       try {
         const ragPreview = retrieveGuidelines(phiPreview.redactedText, state.corpus, {
@@ -1580,11 +1575,6 @@ async function runEvaluation({
           : isPhiBlock
             ? 'Outbound API blocked by PHI guard · verified locally'
             : 'Verified locally · Live AI proxy unreachable on this network';
-      } finally {
-        if (seq === state.evalSeq && el.runLiveAiBtn) {
-          el.runLiveAiBtn.disabled = false;
-          el.runLiveAiBtn.textContent = 'Run live AI';
-        }
       }
     }
   } else if (
@@ -1660,7 +1650,7 @@ async function runEvaluation({
     hasCustomHint && footerHint === 'Auto-checks locally as you type'
       ? `${statusHint.trim()} (${elapsedMs.toFixed(1)} ms)`
       : footerHint === 'Auto-checks locally as you type'
-        ? `Checked locally in ${elapsedMs.toFixed(1)} ms · auto-checks as you type`
+        ? `Checked locally in ${elapsedMs.toFixed(1)} ms`
         : `${footerHint} (${elapsedMs.toFixed(0)} ms)`;
 
   renderPrivacyBanner(result.phiCheck);
@@ -2597,14 +2587,28 @@ function setBackgroundInert(isInert) {
   }
 }
 
+function openSettingsPopover(triggerEl) {
+  state.settingsTriggerEl = triggerEl || el.settingsBtn;
+  el.settingsPopover.inert = false;
+  el.settingsPopover.setAttribute('aria-hidden', 'false');
+  el.settingsPopover.classList.add('open');
+  el.settingsBtn.setAttribute('aria-expanded', 'true');
+  if (el.switchEngineLink) el.switchEngineLink.setAttribute('aria-expanded', 'true');
+  const focusables = getFocusableElements(el.settingsPopover);
+  if (focusables.length > 0) focusables[0].focus();
+}
+
 function closeSettingsPopover({ restoreFocus = false } = {}) {
   const wasOpen = el.settingsPopover.classList.contains('open');
   el.settingsPopover.classList.remove('open');
   el.settingsPopover.setAttribute('aria-hidden', 'true');
   el.settingsPopover.inert = true;
   el.settingsBtn.setAttribute('aria-expanded', 'false');
-  if (restoreFocus && wasOpen && el.settingsBtn) {
-    el.settingsBtn.focus();
+  if (el.switchEngineLink) el.switchEngineLink.setAttribute('aria-expanded', 'false');
+  const target = state.settingsTriggerEl || el.settingsBtn;
+  state.settingsTriggerEl = null;
+  if (restoreFocus && wasOpen && target && typeof target.focus === 'function') {
+    target.focus();
   }
 }
 
@@ -3639,25 +3643,6 @@ function bindEvents() {
     runEvaluation({ useGoldenPreset: false, allowRemoteWorker: true });
   });
 
-  if (el.runLiveAiBtn) {
-    el.runLiveAiBtn.addEventListener('click', () => {
-      flushPendingInputs({ evaluate: false });
-      if (state.simulatedHallucinationActive) {
-        state.simulatedHallucinationActive = false;
-        state.simulatedHallucinationMeta = null;
-        renderHallucinationBanner();
-      }
-      state.lastSignoffMeta = null;
-      state.tier2Confirmed = false;
-      hideSignoffConfirmed();
-      runEvaluation({
-        useGoldenPreset: false,
-        allowRemoteWorker: true,
-        forceRemoteWorker: true,
-      });
-    });
-  }
-
   el.resetSampleBtn.addEventListener('click', () => {
     if (state.isBlankSandbox) {
       loadBlankSandbox({ mode: state.mode, openPoc: true, syncUrl: false });
@@ -3947,7 +3932,8 @@ function bindEvents() {
     if (
       el.settingsPopover.classList.contains('open') &&
       !e.target.closest('#settingsPopover') &&
-      !e.target.closest('#settingsBtn')
+      !e.target.closest('#settingsBtn') &&
+      !e.target.closest('#switchEngineLink')
     ) {
       closeSettingsPopover({ restoreFocus: false });
     }
@@ -4005,16 +3991,23 @@ function bindEvents() {
     e.stopPropagation();
     const willOpen = !el.settingsPopover.classList.contains('open');
     if (willOpen) {
-      el.settingsPopover.inert = false;
-      el.settingsPopover.setAttribute('aria-hidden', 'false');
-      el.settingsPopover.classList.add('open');
-      el.settingsBtn.setAttribute('aria-expanded', 'true');
-      const focusables = getFocusableElements(el.settingsPopover);
-      if (focusables.length > 0) focusables[0].focus();
+      openSettingsPopover(el.settingsBtn);
     } else {
       closeSettingsPopover({ restoreFocus: true });
     }
   });
+
+  if (el.switchEngineLink) {
+    el.switchEngineLink.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const willOpen = !el.settingsPopover.classList.contains('open');
+      if (willOpen) {
+        openSettingsPopover(el.switchEngineLink);
+      } else {
+        closeSettingsPopover({ restoreFocus: true });
+      }
+    });
+  }
 
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Tab' && state.activeDialog) {
