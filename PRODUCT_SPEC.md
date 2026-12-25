@@ -43,6 +43,12 @@ If a note drifts into medication, imaging, or injection advice, ClinicalGuard su
 
 No audio recording, no writing back into the EHR, no medication, imaging, or injection advice, and no full OASIS scoring. Specialty packs like pelvic floor, vestibular, peds, and wound care aren't built yet.
 
+## Where this belongs in a real clinic
+
+ClinicalGuard works best inside the EHR or AI scribe a clinic already uses, not as one more tab a PT has to remember to open. Catching a problem at sign-off takes seconds. Catching it weeks later means a rework request or a denied claim.
+
+For clinic leaders, that means fewer safety misses and less after-hours chart cleanup for therapists. For billing teams, it means fewer Medicare denials and less rework. For EHR and scribe companies, it helps clinicians keep trusting the AI drafts.
+
 ## How I'd roll it out and what I'd measure
 
 1. Shadow test quietly on 200+ consented, de-identified past notes and compare its alerts to what clinicians actually signed.
@@ -54,7 +60,7 @@ What I'd watch:
 - 0 made-up measurements or CPT minutes reaching a signed note
 - Under 5% false alarms on clean notes
 - Override rate for each rule, to tune the noisy ones
-- 2–3 minutes saved per follow-up note
+- Target: 2–3 minutes saved per follow-up note
 - Clinicians still using it weekly at 30 days
 
 ## Where this stands

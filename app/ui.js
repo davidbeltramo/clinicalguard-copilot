@@ -160,7 +160,7 @@ const SYNTHETIC_PHI_SAMPLE =
 const CASE_DISPLAY_LABELS = Object.freeze({
   'OP-01': 'OP-01 · R TKA POD 14 — Ready to sign',
   'OP-02': 'OP-02 · R Posterior THA — Safety, 10th-visit & CPT tie',
-  'OP-03': 'OP-03 · R Knee OA — PHI leak & out-of-scope',
+  'OP-03': 'OP-03 · R Knee OA — patient name in note & medication advice',
   'OP-04': 'OP-04 · L TKA POD 9 — DVT red flag & side mismatch',
   'HH-01': 'HH-01 · COPD Post-Fall — Ready to sign',
   'HH-02': 'HH-02 · Deconditioning — Homebound conflict',
@@ -1921,14 +1921,14 @@ function renderVerdictCard(result) {
           )
         ) {
           confirmLabelSpan.textContent =
-            'I have verified surgeon-specific hip precaution orders and reviewed these Tier 2 items';
+            'I have verified surgeon-specific hip precaution orders and reviewed these flagged items';
         } else if (
           nonTieTier2.some((f) => f.id === 'RAG_ABSTAIN' && f.oosSeverity === 'gray_advisory')
         ) {
           confirmLabelSpan.textContent =
-            'I confirm scope-of-practice compliance for these Tier 2 items';
+            'I confirm scope-of-practice compliance for these flagged items';
         } else {
-          confirmLabelSpan.textContent = 'I have reviewed and confirmed these Tier 2 items';
+          confirmLabelSpan.textContent = 'I have reviewed and confirmed these flagged items';
         }
       }
     } else {
@@ -1944,8 +1944,8 @@ function renderVerdictCard(result) {
       if (!tieResolved && nonTieTier2.length > 0) {
         el.signoffHelper.textContent =
           tieUnitsNeeded > 1
-            ? `Select ${tieUnitsNeeded} tied CPT codes below and confirm the Tier 2 review checkbox`
-            : 'Select a tied CPT code below and confirm the Tier 2 review checkbox';
+            ? `Select ${tieUnitsNeeded} tied CPT codes below and check the review box above`
+            : 'Select a tied CPT code below and check the review box above';
       } else if (!tieResolved) {
         el.signoffHelper.textContent =
           tieUnitsNeeded > 1
@@ -1953,7 +1953,7 @@ function renderVerdictCard(result) {
             : 'Select which tied CPT code receives the remaining unit before signing';
       } else {
         el.signoffHelper.textContent =
-          'Check the Tier 2 confirmation box above to enable sign-off';
+          'Check the confirmation box above to enable sign-off';
       }
     }
     return;
@@ -2957,7 +2957,7 @@ function renderBriefDrawer() {
         </div>
       </div>
       <div class="brief-audit-bar">
-        <span>Live session review: <strong>${m.totalReviews}</strong> review${m.totalReviews === 1 ? '' : 's'} · <strong>${m.overrideRatePct}%</strong> override · <strong>${m.hardBlockCatchCount}</strong> hard block${m.hardBlockCatchCount === 1 ? '' : 's'}</span>
+        <span>Live session review: <strong>${m.totalReviews}</strong> review${m.totalReviews === 1 ? '' : 's'} · <strong>${m.overrideRatePct}%</strong> override · <strong>${m.hardBlockCatchCount}</strong> stop item${m.hardBlockCatchCount === 1 ? '' : 's'}</span>
         <button type="button" class="btn btn-secondary btn-sm" data-brief-open-audit>Open Review log</button>
       </div>
     </section>
@@ -3355,7 +3355,7 @@ function renderAuditModal() {
         <div class="kpi-value">${m.overrideRatePct}%</div>
       </div>
       <div class="kpi-cell">
-        <div class="kpi-label">Hard blocks caught</div>
+        <div class="kpi-label">Stop items caught</div>
         <div class="kpi-value">${m.hardBlockCatchCount}</div>
       </div>
       <div class="kpi-cell">

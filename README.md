@@ -2,7 +2,7 @@
 
 Safety and Medicare checks for physical therapy notes.
 
-I'm David Beltramo, a physical therapist (PT, DPT), not an engineer. I designed the clinical workflows, Medicare rules, safety checks, and sample test notes in ClinicalGuard from 12+ years in outpatient ortho and home health, and I used Claude Code to build the browser demo so people can click through it instead of reading about it.
+I'm David Beltramo, a physical therapist (PT, DPT). I designed the clinical workflows, Medicare rules, safety checks, and sample test notes in ClinicalGuard from 12+ years in outpatient ortho and home health, and I used Claude Code to build the browser demo so people can click through it instead of reading about it.
 
 It covers Outpatient Ortho PT (Medicare Part B) and Home Health PT (Medicare Part A). It runs in your browser with no login, and every note in it is made-up sample data.
 
