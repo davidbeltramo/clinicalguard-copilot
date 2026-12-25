@@ -2,66 +2,61 @@
 
 David Beltramo, PT, DPT
 
-I'm a physical therapist, not an engineer. I've spent 12+ years in outpatient ortho and home health, mostly charting in Epic. I designed the clinical workflows, Medicare rules, safety checks, and sample test notes in ClinicalGuard from what I've seen in clinic, and I used Claude Code to build the browser demo.
-
 [Outpatient Ortho demo](https://davidbeltramo.github.io/clinicalguard-copilot/) · [Home Health demo](https://davidbeltramo.github.io/clinicalguard-copilot/?pack=home-health) · [README](README.md)
 
-## The problem
+ClinicalGuard checks PT notes, including AI scribe drafts, for safety, Medicare, and accuracy problems before the therapist signs. The clinical side is mine: the workflows, Medicare rules, safety checks, and test scenarios come from 12+ years in outpatient ortho and home health, mostly charting in Epic. I used Claude Code to build the clickable demo. These notes cover who it's for, the calls I made, and how I'd test it with real clinicians.
 
-AI scribes usually write nice sentences. Where they lose a clinician's trust is in the details: carrying forward a knee ROM that wasn't measured this visit, getting 8-Minute Rule units wrong, missing a post-op precaution, copy-pasting the wrong side, or flagging symptoms the patient actually denied. Each one is a patient safety problem or a Medicare audit problem, and the clinician is the one who has to catch it before signing.
+## The problem and who it's for
 
-I focused on two settings I know well. In outpatient ortho (Medicare Part B), that means timed CPT codes, 10th-visit Progress Reports, and post-op precautions. In Home Health (Medicare Part A), it means homebound status, skilled-need wording, and 30-day reassessments.
+AI scribes usually write nice sentences. They lose a clinician's trust in the details: carrying forward a knee ROM nobody measured this visit, getting 8-Minute Rule units wrong, missing a post-op precaution, copying the wrong side, or listing symptoms the patient denied. The PT has to catch every one of those before signing.
+
+Those misses land on other desks too. Clinic leaders worry about patient safety and therapists burning out on chart review. Compliance and billing teams deal with Medicare denials, clawbacks, and rework. Scribe and EHR teams need clinicians to keep trusting the tool, or they quietly stop using it.
+
+I focused on two settings I know well: outpatient ortho under Medicare Part B, and Home Health under Medicare Part A.
 
 ## What it checks
 
-Safety
-- Red flags like acute DVT, stroke signs, cauda equina, and joint infection after surgery
-- Post-op precautions, for example a proposed 110° hip flexion stretch for a patient with posterior THA precautions
-- Wrong side or wrong body part, like right knee ROM copy-pasted into a left TKA note
-- Denied symptoms vs. active ones, and old history vs. what's happening today
+- Safety: posterior THA hip precautions, plus red flags like signs of a DVT, stroke, cauda equina, or a joint infection after surgery.
+- Medicare and billing rules: 8-Minute Rule timed units, CPT 97140 vs. 97530 minutes, MUE caps, 10th-visit Progress Reports, homebound status, skilled-need wording, and 30-day reassessments.
+- Note accuracy and privacy: unmeasured or carried-forward numbers, wrong-side mix-ups, denied symptoms showing up as present, and a demo check for patient details like names and birth dates.
 
-Medicare and billing
-- 8-Minute Rule math, including ties where 97140 and 97530 have the same leftover minutes (the clinician picks)
-- Daily unit limits (MUE caps)
-- Overdue 10th-visit Progress Reports in outpatient
-- Missed 30-day reassessments and homebound contradictions in home health (like a patient driving to the grocery store 3x a week)
-
-Note accuracy and privacy
-- Every number and alert quotes the exact line in the note it came from, with a link to the CMS, APTA, or AAOS source
-- ROM that wasn't measured shows as [NOT STATED IN VISIT] instead of a guess
-- A privacy check spots names, birth dates, phone numbers, and similar details and locks the note until they're removed, before anything leaves your computer
-
-## How the rules and the AI split the work
-
-Fixed, predictable rules handle every safety check and all the billing math. The optional AI only helps read the note wording. If the AI makes up a number that isn't in the note, the rules catch it and throw it out. If the AI isn't available, the demo keeps working without it.
+Each alert links to the CMS, APTA, or AAOS source behind it.
 
 ## How sign-off works
 
-ClinicalGuard never signs, bills, diagnoses, or prescribes. The clinician always reviews and signs off.
+| Level | What it means | What the PT does |
+| :--- | :--- | :--- |
+| Ready | No issues found | Review and sign |
+| Needs a look | Worth a second glance, like unmeasured ROM, an 8-Minute Rule tie, or weak skilled-need wording | Fix it or confirm it's fine |
+| Stop | A likely safety or Medicare problem, like hip flexion past 90° after a posterior THA | Fix it, or override with a written reason |
 
-| Level | Examples | What the clinician does |
-| --- | --- | --- |
-| Ready | No safety, billing, or privacy issues found | Reviews and signs |
-| Needs a look | Unmeasured ROM, an 8-Minute Rule tie, weak skilled-need wording | Picks the code or confirms, then signs |
-| Stop | Red flag, precaution conflict, overdue Progress Report, homebound conflict | Fixes the note, or overrides with a written reason |
+If a note drifts into medication, imaging, or injection advice, ClinicalGuard suggests rewording it as something to discuss with the patient's physician.
 
-If the plan includes something outside PT scope (stopping a blood thinner, prescribing, injection protocols), it gets flagged with a one-click option to rewrite it as a discussion with the MD.
+## Key product tradeoffs
 
-## What it won't do
+1. **Three levels, not one alarm.** If everything blocks, clinicians tune it out. If it only warns quietly, real problems slip through. Three levels save the hard stops for the things that matter.
+2. **Stops can be overridden with a written reason.** Real exceptions happen, like a surgeon clearing hip flexion past 90°. A permanent lockout would push PTs to work around the tool. The override log also shows me which rules are too noisy.
+3. **Unmeasured ROM shows `[NOT STATED IN VISIT]`.** Guessing puts made-up numbers into a legal record. Hiding it leaves a gap nobody notices. The placeholder takes the PT a second to fill in or leave as is.
+4. **Fixed rules handle safety and billing. AI only reads the wording.** Hip precautions and Medicare math have right answers that shouldn't change from one run to the next. The optional AI helps read how the note is written. If it invents something, the rules catch it and throw it out, and everything still works with the AI turned off.
 
-- Record visits or listen to audio
-- Write anything back into an EHR
-- Give medication, imaging, or injection advice
-- Cover full OASIS scoring or areas like pelvic floor, vestibular, peds, or wound care
+## What I left out of v1
 
-## How I'd roll it out
+No audio recording, no writing back into the EHR, no medication, imaging, or injection advice, and no full OASIS scoring. Specialty packs like pelvic floor, vestibular, peds, and wound care aren't built yet.
 
-1. Run it quietly on 200+ consented, de-identified notes and compare its alerts to what clinicians actually signed.
-2. Turn it on for a few pilot clinicians and log every edit and override, so I can see which alerts help and which are noise.
-3. Once clinicians trust it, let clean signed notes pass straight through billing review and send only flagged notes to billing staff. Sign-off always stays with the clinician.
+## How I'd roll it out and what I'd measure
 
-What I'd watch: no made-up measurements or minutes ever reaching a signed note, very few false alarms on normal notes, how often clinicians rewrite big chunks, time saved per follow-up note (goal of a few minutes), and whether clinicians are still using it after a few weeks.
+1. Shadow test quietly on 200+ consented, de-identified past notes and compare its alerts to what clinicians actually signed.
+2. Pilot with a small group of clinicians and log every edit and override, so we can see which alerts help and which are noise.
+3. Once clinicians trust it, let clean signed notes move straight through billing review and send only flagged notes to billing staff. Sign-off always stays with the PT.
+
+What I'd watch:
+
+- 0 made-up measurements or CPT minutes reaching a signed note
+- Under 5% false alarms on clean notes
+- Override rate for each rule, to tune the noisy ones
+- 2–3 minutes saved per follow-up note
+- Clinicians still using it weekly at 30 days
 
 ## Where this stands
 
-I tested it on 100 sample notes I wrote myself, including 45 normal notes that shouldn't trigger warnings, plus a batch of messy pasted notes. It hasn't touched live hospital charts. Real clinic use would need a signed HIPAA Business Associate Agreement (BAA) and a real EHR integration.
+I tested it on 100 sample notes I wrote, including 45 normal notes that shouldn't set off any warnings, plus messy pasted notes. It hasn't touched live hospital charts. Real clinic use would need a signed HIPAA Business Associate Agreement (BAA) and real EHR integration.

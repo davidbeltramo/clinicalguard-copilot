@@ -837,8 +837,17 @@ const PRECAUTION_PACKS = Object.freeze([
       /\b(?:posterior(?:\s+approach)?\s+(?:tha|thr|total\s+hip(?:\s+(?:arthroplasty|replacement))?|hip\s+(?:arthroplasty|replacement|precautions?))|(?:tha|thr|total\s+hip(?:\s+(?:arthroplasty|replacement))?|hip\s+(?:arthroplasty|replacement))\s*(?:[,(-]\s*|\s+via\s+|\s+)(?:(?:right|left|r|l)\s+)?posterior(?:\s+approach)?|posterior\s+hip\s+precautions?)\b/i,
     getCitations: () => ['AAOS-THA-POST'],
     check: (clauses, pocSide, extraction) => findPosteriorThaViolation(clauses, pocSide, extraction),
-    detail: (span) =>
-      `Active posterior Total Hip Arthroplasty precaution conflicts with documented/proposed movement ("${span}"). Documentation review required: avoid operative-limb hip flexion > 90°, adduction past midline, and internal rotation until cleared by surgeon.`,
+    detail: (span) => {
+      const cleanSpan = String(span ?? '').replace(/\b(\d+)\s*deg(?:rees?)?\b/gi, '$1°');
+      const stretchMatch = cleanSpan.match(/^hip flexion stretch(?:ing)?\s+to\s+(\d+°)$/i);
+      if (stretchMatch) {
+        return `Planned ${stretchMatch[1]} hip flexion stretch breaks posterior hip precautions (no flexion past 90° until the surgeon clears it).`;
+      }
+      if (/\bflex/i.test(cleanSpan)) {
+        return `Documented "${cleanSpan}" breaks posterior hip precautions (no flexion past 90° until the surgeon clears it).`;
+      }
+      return `Documented "${cleanSpan}" breaks posterior hip precautions (no flexion past 90°, crossing past midline, or internal rotation until the surgeon clears it).`;
+    },
     autoInferredDetail: (span, source) =>
       `Posterior Total Hip Arthroplasty was inferred from ${
         source === 'poc_diagnosis' ? 'the POC diagnosis' : 'note text'

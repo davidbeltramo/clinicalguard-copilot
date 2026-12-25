@@ -1434,7 +1434,7 @@
   border: 0;
   background: var(--surface);
   color: var(--teal-ink);
-  font-family: var(--mono);
+  font-family: inherit;
   font-size: 11.5px;
   font-weight: 500;
   padding: 3px 7px;
@@ -2079,7 +2079,7 @@
 }
 
 .guideline-id {
-  font-family: var(--mono);
+  font-family: inherit;
   font-size: 12px;
   font-weight: 600;
   color: var(--teal-ink);

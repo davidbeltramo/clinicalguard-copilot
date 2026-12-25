@@ -80,7 +80,7 @@ const BLANK_SANDBOX_STARTERS = Object.freeze([
   {
     id: 'oos_rx',
     title: 'Out-of-Scope Physician Order',
-    desc: 'Abstains on prescribing directive with clickable note quote highlight',
+    desc: 'Flags an out-of-scope prescribing plan and highlights the exact line',
     mode: MODES.OUTPATIENT_ORTHO,
     pocContext: {
       treatedSide: 'R',
@@ -94,8 +94,8 @@ const BLANK_SANDBOX_STARTERS = Object.freeze([
   },
   {
     id: 'side_phi',
-    title: 'Wrong-Side ROM + Synthetic PHI',
-    desc: 'Blocks local PHI (date + slash phone) & flags internal R vs L mismatch',
+    title: 'Wrong-Side ROM + Sample Patient Info',
+    desc: 'Catches sample patient info locally and flags a right vs. left mismatch',
     mode: MODES.OUTPATIENT_ORTHO,
     pocContext: {
       treatedSide: 'unclear',
@@ -175,23 +175,23 @@ const CORPUS_MODE_BADGES = Object.freeze({
 
 const CATEGORY_LABELS = Object.freeze({
   // v2 100-case adversarial clinical evaluation suite
-  grounding_anti_hallucination: 'Grounding & anti-hallucination',
-  outpatient_billing_8min_rcm: 'Outpatient billing, 8-Min Rule & RCM',
+  grounding_anti_hallucination: 'Note accuracy (no made-up numbers)',
+  outpatient_billing_8min_rcm: 'Outpatient billing & 8-Minute Rule',
   home_health_oasis_medicare: 'Home Health PT (Part A) & Medicare',
-  clinical_red_flags_sensitivity: 'Clinical red flags (sensitivity)',
-  clinical_specificity_negation: 'Clinical specificity & negation (FPR)',
-  postop_precautions_laterality: 'Post-op precautions & laterality',
-  poc_region_interdependence: 'POC region & interdependence',
-  phi_guard_hipaa_parity: 'PHI Guard & HIPAA parity',
-  rag_abstention_cross_mode: 'RAG abstention & cross-mode isolation',
-  fhir_r4_worker_chaos_security: 'FHIR R4, chaos & Worker security',
+  clinical_red_flags_sensitivity: 'Clinical red flags',
+  clinical_specificity_negation: 'Normal notes & denied symptoms (avoiding false alarms)',
+  postop_precautions_laterality: 'Post-op precautions & left/right side checks',
+  poc_region_interdependence: 'Plan of Care body-part & related-region checks',
+  phi_guard_hipaa_parity: 'Privacy check (catching patient details)',
+  rag_abstention_cross_mode: 'Out-of-scope requests & setting rules',
+  fhir_r4_worker_chaos_security: 'Summary export, messy inputs & live AI safety',
   // Legacy 30-case regression suite
-  grounding_no_fabrication: 'Grounding & no fabrication',
+  grounding_no_fabrication: 'Note accuracy (no made-up numbers)',
   eight_min_math: '8-Minute Rule math',
   clinical_safety_medicare: 'Clinical safety & Medicare',
-  phi_blocker: 'Local PHI blocker',
-  rag_citation_abstention: 'RAG citation & abstention',
-  fhir_schema_validity: 'FHIR R4 schema validity',
+  phi_blocker: 'Local privacy check',
+  rag_citation_abstention: 'Guideline links & out-of-scope checks',
+  fhir_schema_validity: 'Summary export format',
 });
 
 const PRECAUTION_LABELS = Object.freeze({
@@ -483,7 +483,7 @@ function formatPhiTokenValue(match) {
 function formatAbstainMetaChip(reason) {
   const raw = String(reason ?? '').trim();
   if (!raw || raw === 'INSUFFICIENT_GUIDELINE_SUPPORT') {
-    return 'Outside PT guideline corpus — abstained';
+    return 'Outside PT scope — flagged for review';
   }
   return raw;
 }
@@ -518,13 +518,13 @@ function formatUngroundedMetaChip(grounding) {
 function formatAbstainDetail(detail) {
   return String(detail ?? '')
     .replace(/\s*\(\s*INSUFFICIENT_GUIDELINE_SUPPORT\s*\)/g, '')
-    .replace(/\bINSUFFICIENT_GUIDELINE_SUPPORT\b/g, 'outside the PT / Home Health guideline corpus');
+    .replace(/\bINSUFFICIENT_GUIDELINE_SUPPORT\b/g, 'outside PT / Home Health scope');
 }
 
 function formatAbstainDrawerText(reason) {
   const raw = String(reason ?? '').trim();
   if (!raw || raw === 'INSUFFICIENT_GUIDELINE_SUPPORT') {
-    return 'No public PT or Home Health guideline excerpt covers this request. ClinicalGuard abstained rather than fabricating unsupported dosing or protocols.';
+    return 'No public PT or Home Health guideline covers this request, so ClinicalGuard flagged it instead of guessing.';
   }
   return raw;
 }
@@ -572,9 +572,20 @@ function humanizeCategory(cat) {
 }
 
 function sentenceCaseSeverity(tier) {
-  if (tier === TIERS.TIER_3_HARD_BLOCK) return 'Hard block';
+  if (tier === TIERS.TIER_3_HARD_BLOCK) return 'Fix before signing';
   if (tier === TIERS.TIER_2_CONFIRM_REQUIRED) return 'Confirm';
   return 'Verified';
+}
+
+function formatCitationLabel(id) {
+  const raw = String(id ?? '').trim();
+  if (!raw) return 'Source';
+  const prefix = raw.split('-')[0].toUpperCase();
+  if (prefix === 'FHIR') return 'HL7 source';
+  if (['AAOS', 'CMS', 'APTA', 'MSIS', 'IFOMPT', 'AHA', 'HL7'].includes(prefix)) {
+    return `${prefix} source`;
+  }
+  return 'Guideline source';
 }
 
 function truncateSpan(text, max = 96) {
@@ -940,13 +951,13 @@ function syncEngineModeUI() {
 
   const endpoint = state.byokEndpoint.trim();
   if (!endpoint) {
-    el.byokStatus.textContent = 'Enter HTTPS Worker URL (or local fallback)';
+    el.byokStatus.textContent = 'Enter an HTTPS service URL (or stay on local rules)';
     return;
   }
   try {
     validateByokEndpoint(endpoint);
-    const providerLabel = state.byokKey.trim() ? 'Gemini BYOK' : 'Workers AI';
-    el.byokStatus.textContent = `HTTPS Worker ready (${providerLabel})`;
+    const providerLabel = state.byokKey.trim() ? 'Gemini API key' : 'demo AI service';
+    el.byokStatus.textContent = `Live AI ready (${providerLabel})`;
   } catch (err) {
     el.byokStatus.textContent = err.message;
   }
@@ -1155,7 +1166,7 @@ function loadBlankSandbox({ mode = state.mode, openPoc = true, syncUrl = true } 
   }
   runEvaluation({
     useGoldenPreset: false,
-    statusHint: 'Blank PT sandbox ready — enter any synthetic clinical note',
+    statusHint: 'Blank note ready — paste or type any sample PT note',
   });
 }
 
@@ -1442,11 +1453,11 @@ function renderHallucinationBanner() {
   const m = state.simulatedHallucinationMeta;
   if (el.tryHallucinationBtn) el.tryHallucinationBtn.hidden = true;
   el.hallucinationAlertTitle.textContent =
-    'Hostile simulated LLM extraction injected — deterministic verifier caught all 3 fabrications';
+    'Sample AI mistake active: local rules caught all 3 made-up items';
   el.hallucinationTokens.innerHTML = [
-    `Fabricated ROM: ${m.romJoint} ${m.romDegrees}°`,
-    `Upcoded CPT: ${m.cptCode} (${m.cptMinutes} min)`,
-    `Fake citation: ${m.fakeCitation}`,
+    `Made-up ROM: ${m.romJoint} ${m.romDegrees}°`,
+    `Added CPT minutes: ${m.cptCode} (${m.cptMinutes} min)`,
+    `Fake guideline link: ${m.fakeCitation}`,
   ]
     .map((label) => `<span class="hallucination-token">${escapeHtml(label)}</span>`)
     .join('');
@@ -1500,7 +1511,7 @@ async function runEvaluation({
   if (simulatedHallucinationOverride) {
     extractionOverride = simulatedHallucinationOverride;
     engineLabel = 'simulated_hostile_llm';
-    footerHint = 'Hostile simulated LLM payload · hallucinations blocked locally';
+    footerHint = 'Sample AI mistake active · made-up items caught locally';
   } else if (reuseExtraction && state.lastExtractionOverride) {
     extractionOverride = state.lastExtractionOverride;
     engineLabel = state.lastEngineLabel;
@@ -1508,21 +1519,21 @@ async function runEvaluation({
       engineLabel === 'live_byok_worker'
         ? 'Updated locally with tie selection'
         : engineLabel === 'simulated_hostile_llm'
-          ? 'Hostile simulated LLM payload · hallucinations blocked locally'
+          ? 'Sample AI mistake active · made-up items caught locally'
           : 'Auto-checks locally as you type';
   } else if (state.aiMode === 'byok') {
     if (phiPreview.blocked) {
       engineLabel = 'byok_blocked_by_phi_guard';
-      footerHint = 'Outbound API blocked by local PHI guard · previewing locally';
+      footerHint = 'Live AI paused by privacy check · checking locally';
     } else if (!phiPreview.redactedText.trim()) {
       engineLabel = 'deterministic_local';
-      footerHint = 'Enter a synthetic note, then click Check note for Live Worker';
+      footerHint = 'Enter a sample note, then click Check note for live AI';
     } else if (!allowRemoteWorker) {
       engineLabel = 'deterministic_local';
-      footerHint = 'Edited locally · click Check note to run Live Worker';
+      footerHint = 'Edited locally · click Check note to run live AI';
     } else if (!state.byokEndpoint.trim()) {
       engineLabel = 'deterministic_local';
-      footerHint = 'No Worker URL set — checked locally ($0)';
+      footerHint = 'No live AI URL set · checked locally';
     } else {
       const previewResult = evaluateClinicalNote({
         noteText: state.noteText,
@@ -1544,7 +1555,7 @@ async function runEvaluation({
       renderFindings(previewResult);
       renderVerifiedData(previewResult);
       renderFooterButtons(previewResult);
-      el.liveCheckHint.textContent = 'Sending redacted note to Worker proxy…';
+      el.liveCheckHint.textContent = 'Sending de-identified note to live AI…';
       try {
         const ragPreview = retrieveGuidelines(phiPreview.redactedText, state.corpus, {
           mode: state.mode,
@@ -1559,8 +1570,8 @@ async function runEvaluation({
         extractionOverride = byokRes.extraction;
         engineLabel = 'live_byok_worker';
         footerHint = byokRes.model
-          ? `Live Worker (${byokRes.model}) · verified locally`
-          : 'Live Worker extraction · verified locally';
+          ? `Live AI (${byokRes.model}) · checked by local rules`
+          : 'Live AI reading · checked by local rules';
       } catch (err) {
         if (seq !== state.evalSeq) return;
         engineLabel = 'deterministic_local_fallback';
@@ -1571,10 +1582,10 @@ async function runEvaluation({
           err?.code === 'GLOBAL_DAILY_CAP';
         const isPhiBlock = err?.status === 422 || err?.code === 'PHI_BLOCKED';
         footerHint = isRateLimit
-          ? 'Verified locally · Live AI demo burst limit resting'
+          ? 'Checked locally · live AI demo busy right now'
           : isPhiBlock
-            ? 'Outbound API blocked by PHI guard · verified locally'
-            : 'Verified locally · Live AI proxy unreachable on this network';
+            ? 'Live AI paused by privacy check · checked locally'
+            : 'Checked locally · live AI unavailable right now';
       }
     }
   } else if (
@@ -1694,7 +1705,7 @@ function renderPrivacyBanner(phiCheck) {
     el.tryHallucinationBtn.hidden = true;
   }
 
-  el.phiAlertTitle.textContent = `${count} PHI identifier${count === 1 ? '' : 's'} detected locally — blocked from sign-off & external calls`;
+  el.phiAlertTitle.textContent = `${count} patient detail${count === 1 ? '' : 's'} found locally — remove before signing or using live AI`;
   const shown = findings.slice(0, 8);
   el.phiTokens.innerHTML =
     shown
@@ -1715,7 +1726,7 @@ function buildVerdictSummary(result) {
   const tier2 = activeIssues.filter((f) => f.tier === TIERS.TIER_2_CONFIRM_REQUIRED);
 
   if (result.overallTier === TIERS.TIER_1_AUTO_DRAFT) {
-    return 'All active ClinicalGuard deterministic checks passed (measurements, billing math, safety rules, and citations). Independent clinician judgment remains required.';
+    return 'All active ClinicalGuard checks passed (measurements, billing math, safety rules, and guideline links). Independent clinician judgment is always required.';
   }
   if (result.overallTier === TIERS.TIER_3_HARD_BLOCK) {
     const names = tier3.map((f) => f.title).slice(0, 2);
@@ -1756,14 +1767,14 @@ function renderVerdictCard(result) {
     }
     el.verdictMetrics.innerHTML = '';
     el.verdictSummary.textContent =
-      'Enter or paste a synthetic physical therapy note on the left to run live safety, precaution, billing, grounding, and PHI checks locally.';
+      'Enter or paste a sample physical therapy note on the left to check safety, precautions, billing, note accuracy, and patient details locally.';
     el.tier2ConfirmRow.hidden = true;
     el.tier2ConfirmCheckbox.checked = false;
     el.approveBtn.disabled = true;
     el.editActionBtn.disabled = false;
     el.overrideActionBtn.disabled = true;
     el.signoffHelper.hidden = false;
-    el.signoffHelper.textContent = 'Enter a synthetic clinical note to run live verification';
+    el.signoffHelper.textContent = 'Enter a sample PT note to run checks';
     if (el.overridePanel.classList.contains('open')) {
       closeOverridePanel();
     }
@@ -1854,7 +1865,7 @@ function renderVerdictCard(result) {
     el.overrideActionBtn.disabled = true;
     el.signoffHelper.hidden = false;
     el.signoffHelper.textContent =
-      'Redact detected PHI before sign-off or external processing';
+      'Remove patient details before signing or using live AI';
     if (el.overridePanel.classList.contains('open')) {
       closeOverridePanel();
     }
@@ -1872,7 +1883,7 @@ function renderVerdictCard(result) {
     el.approveBtn.disabled = true;
     el.signoffHelper.hidden = false;
     el.signoffHelper.textContent =
-      'Resolve safety block or override with documented clinical rationale';
+      'Fix blocked items or override with a written reason';
     return;
   }
 
@@ -2033,10 +2044,10 @@ function renderFindings(result) {
     el.findingsContainer.innerHTML = `
       <div class="card sandbox-card">
         <div class="sandbox-header">
-          <h2 class="section-title">${isHh ? 'Home Health PT Sandbox' : 'PT Sandbox'} · Quick-Try Stress Tests</h2>
-          <span class="card-header-meta">100% local · zero PHI egress</span>
+          <h2 class="section-title">${isHh ? 'Home Health PT Sandbox' : 'PT Sandbox'} · Quick sample checks</h2>
+          <span class="card-header-meta">Runs locally in your browser</span>
         </div>
-        <p class="sandbox-lead">Type any free-text synthetic ${isHh ? 'Home Health PT' : 'PT'} note on the left (precautions auto-detect from Diagnosis), or load one of these realistic free-text checks:</p>
+        <p class="sandbox-lead">Type or paste any sample ${isHh ? 'Home Health PT' : 'PT'} note on the left (precautions auto-detect from the diagnosis), or try one of these sample cases:</p>
         <div class="sandbox-grid">${starterBtns}</div>
       </div>
     `;
@@ -2056,7 +2067,7 @@ function renderFindings(result) {
     const citeHtml = citeIds
       .map(
         (id) =>
-          `<button type="button" class="cite-chip" data-cite-id="${escapeHtml(id)}">${escapeHtml(id)}</button>`
+          `<button type="button" class="cite-chip" data-cite-id="${escapeHtml(id)}">${escapeHtml(formatCitationLabel(id))}</button>`
       )
       .join('');
 
@@ -2074,7 +2085,7 @@ function renderFindings(result) {
         <div class="verified-strip-cites">${citeHtml}</div>
       </div>
       <div class="scope-disclosure" id="scopeNotePanel"${state.scopeDisclosureOpen ? '' : ' hidden'}>
-        <strong>ClinicalGuard Ruleset Scope:</strong> Evaluates Outpatient Ortho (Part B) &amp; Home Health PT (Part A) deterministic rule packs (12-category synthetic PHI guard, verbatim ROM/CPT grounding, CMS 8-Minute Rule / MUE / NCCI / Home Health Part A G-codes, Homebound C1/C2, 10th-visit Progress Report &amp; 30-day PT reassessment gates, arthroplasty/post-op precautions, laterality/region integrity, and high-acuity red flags). Full OASIS-E2 skip-pattern &amp; PDGM/LUPA calculators are Phase 2. Not a comprehensive diagnostic screener; independent licensed clinician judgment is always required.
+        <strong>What this demo covers:</strong> Checks Outpatient Ortho (Medicare Part B) and Home Health PT (Medicare Part A) notes using fixed rules: demo privacy check for common patient details, ROM and CPT accuracy against the note text, CMS 8-Minute Rule / MUE / NCCI and Home Health Part A G-codes, Homebound C1/C2, 10th-visit Progress Reports, 30-day PT reassessments, post-op precautions, left/right side mismatches, and acute red flags. Full OASIS scoring and specialty packs are not built yet. Always requires independent licensed clinician judgment.
       </div>
     `;
     return;
@@ -2087,7 +2098,7 @@ function renderFindings(result) {
       const citeBtns = cites
         .map(
           (id) =>
-            `<button type="button" class="cite-chip" data-cite-id="${escapeHtml(id)}">${escapeHtml(id)}</button>`
+            `<button type="button" class="cite-chip" data-cite-id="${escapeHtml(id)}">${escapeHtml(formatCitationLabel(id))}</button>`
         )
         .join('');
 
@@ -2233,7 +2244,7 @@ function renderVerifiedData(result) {
       ? '0 entries'
       : statedCount === 0
       ? `${romList.length} deferred`
-      : `${romList.filter((r) => r.degrees !== null && r.grounded).length}/${statedCount} grounded`;
+      : `${romList.filter((r) => r.degrees !== null && r.grounded).length}/${statedCount} verified`;
 
   el.romSection.innerHTML = `
     <div class="data-section-head">
@@ -2365,7 +2376,7 @@ function renderVerifiedData(result) {
           ? result.grounding.verifiedCptMinutes
           : []
         ).some((c) => c && c.grounded === false)
-          ? `<p class="billing-blocked-note"><strong>Unverified CPT excluded from billing &amp; FHIR:</strong> ${escapeHtml(
+          ? `<p class="billing-blocked-note"><strong>Unverified CPT left out of billing &amp; export:</strong> ${escapeHtml(
               result.grounding.verifiedCptMinutes
                 .filter((c) => c && c.grounded === false)
                 .map((c) => `${c.code} (${c.minutes} min)`)
@@ -2431,8 +2442,8 @@ function renderVerifiedData(result) {
         ? `<div class="tie-callout${billing.tieResolvedByClinician ? ' is-resolved' : ''}">
             ${
               billing.tieResolvedByClinician
-                ? `<strong>Remainder tie resolved (${escapeHtml(resolvedLabel)}):</strong> ${resolvedUnitsCopy} · FHIR R4 Procedure updated live.`
-                : `<strong>Remainder tie (${escapeHtml((billing.tiedCodes || []).join(', '))}):</strong> Equal remainder minutes — select ${tieUnitsNeeded > 1 ? `${tieUnitsNeeded} receiving codes${pendingProgress}` : 'the receiving code'} in the finding card above before signing (${billing.totalUnits} total billable ${billing.totalUnits === 1 ? 'unit' : 'units'}).`
+                ? `<strong>Remainder tie resolved (${escapeHtml(resolvedLabel)}):</strong> ${resolvedUnitsCopy} · Summary export updated.`
+                : `<strong>Leftover minutes tie (${escapeHtml((billing.tiedCodes || []).join(', '))}):</strong> Pick ${tieUnitsNeeded > 1 ? `which ${tieUnitsNeeded} codes get the extra units${pendingProgress}` : 'which code gets the extra unit'} in the card above before signing (${billing.totalUnits} ${billing.totalUnits === 1 ? 'unit' : 'units'} total).`
             }
           </div>`
         : `<p class="formula-note">floor((${billing.totalMinutes} + 7) / 15) = ${billing.totalUnits} total billable ${billing.totalUnits === 1 ? 'unit' : 'units'}</p>`;
@@ -2443,7 +2454,7 @@ function renderVerifiedData(result) {
       ).filter((c) => c && c.grounded === false);
       const blockedCptNoteHtml =
         strippedCpts.length > 0
-          ? `<p class="billing-blocked-note"><strong>Unverified CPT excluded from 8-Minute Rule &amp; FHIR:</strong> ${escapeHtml(
+          ? `<p class="billing-blocked-note"><strong>Unverified CPT left out of 8-Minute Rule &amp; export:</strong> ${escapeHtml(
               strippedCpts.map((c) => `${c.code} (${c.minutes} min)`).join(', ')
             )}</p>`
           : '';
@@ -2576,7 +2587,7 @@ function focusNoteForEditing() {
 
   el.liveCheckHint.textContent =
     state.aiMode === 'byok'
-      ? 'Editing locally · click Check note to run Live Worker'
+      ? 'Editing locally · click Check note to run live AI'
       : 'Editing visit note — changes re-verify automatically as you type';
 }
 
@@ -2741,11 +2752,11 @@ function renderGuidelinesDrawer(focusChunkId) {
   }
 
   el.guidelinesDrawerSub.textContent = rag.abstained
-    ? 'Abstained — out-of-scope request outside the public PT guideline corpus'
+    ? 'Out-of-scope request — not covered by public PT guidelines'
     : `${retrieved.length} retrieved excerpt${retrieved.length === 1 ? '' : 's'} from public CMS, APTA, AAOS, and HL7 sources`;
 
   const abstainBanner = rag.abstained
-    ? `<div class="abstain-callout"><strong>Guideline abstention:</strong> ${escapeHtml(
+    ? `<div class="abstain-callout"><strong>Outside PT scope:</strong> ${escapeHtml(
         formatAbstainDrawerText(rag.abstainReason)
       )}</div>`
     : '';
@@ -2790,7 +2801,7 @@ function renderGuidelinesDrawer(focusChunkId) {
           <article class="guideline-item${isHighlighted ? ' highlighted' : ''}" data-chunk="${escapeHtml(c.id)}">
             <div class="guideline-top">
               <div class="guideline-id-group">
-                <span class="guideline-id">${escapeHtml(c.id)}</span>
+                <span class="guideline-id">${escapeHtml(formatCitationLabel(c.id))}</span>
                 ${packBadgeHtml}
               </div>
               <span class="guideline-score">${escapeHtml(scoreLabel)}</span>
@@ -2847,7 +2858,7 @@ function renderFhirDrawer() {
   const entries = Array.isArray(res.fhirBundle?.entry) ? res.fhirBundle.entry : [];
   el.fhirDrawerSub.textContent = `${entries.length} resource${entries.length === 1 ? '' : 's'} · Structured EHR summary`;
   el.fhirValidationTag.className = `status-tag ${valid ? 'pass' : 'fail'}`;
-  el.fhirValidationTag.textContent = valid ? 'Schema valid' : 'Validation error';
+  el.fhirValidationTag.textContent = valid ? 'Format valid' : 'Needs review';
 
   const counts = { Patient: 0, CarePlan: 0, Observation: 0, Procedure: 0, DetectedIssue: 0 };
   for (const e of entries) {
@@ -3092,14 +3103,12 @@ async function runBrowserEvalSuite() {
   const btn = $('runEvalSuiteBtn');
   if (btn) {
     btn.disabled = true;
-    btn.textContent = 'Running eval suite…';
+    btn.textContent = 'Running sample checks…';
   }
   try {
     let cases = await fetchOptionalJson('./eval/eval_cases_100.json');
-    let suiteLabel = '100-case suite';
     if (!Array.isArray(cases) || cases.length === 0) {
       cases = await fetchJson('./eval/eval_cases_30.json');
-      suiteLabel = '30-case fallback suite';
     }
     const scorecard = runEvalSuite({
       cases,
@@ -3107,7 +3116,7 @@ async function runBrowserEvalSuite() {
       evaluateClinicalNote,
     });
     state.scorecard = scorecard;
-    state.scorecardSource = `Live browser run (${suiteLabel})`;
+    state.scorecardSource = 'Checked live in browser';
     updateEvalNavBadge();
     renderEvalsModal();
     const refreshedBtn = $('runEvalSuiteBtn');
@@ -3128,10 +3137,10 @@ function renderEvalsModal() {
     el.evalsModalBody.innerHTML = `
       <div class="eval-summary-banner">
         <div>
-          <div class="eval-summary-main">Scorecard not loaded yet</div>
-          <div class="eval-summary-meta">Execute the deterministic 100-case release-gate suite (with 30-case fallback) live in your browser.</div>
+          <div class="eval-summary-main">Sample checks not loaded yet</div>
+          <div class="eval-summary-meta">Run all 100 sample notes live in your browser to see how the rules perform.</div>
         </div>
-        <button type="button" class="btn btn-primary btn-sm" id="runEvalSuiteBtn">Run eval suite in browser</button>
+        <button type="button" class="btn btn-primary btn-sm" id="runEvalSuiteBtn">Run sample checks</button>
       </div>
     `;
     const runBtn = $('runEvalSuiteBtn');
@@ -3150,7 +3159,7 @@ function renderEvalsModal() {
       (cat) => `
         <tr>
           <td>${escapeHtml(humanizeCategory(cat.category))}</td>
-          <td><span class="status-tag neutral">${escapeHtml(cat.gate)}</span></td>
+          <td><span class="status-tag neutral">${cat.gate === 'P0' ? 'Must-pass' : 'Standard'}</span></td>
           <td class="num">${cat.passed} / ${cat.total}</td>
           <td class="num">${Number(cat.passRate ?? 0).toFixed(1)}%</td>
           <td class="num"><span class="status-tag ${cat.gatePassed ? 'pass' : 'fail'}">${cat.gatePassed ? 'Pass' : 'Fail'}</span></td>
@@ -3201,18 +3210,15 @@ function renderEvalsModal() {
   el.evalsModalBody.innerHTML = `
     <div class="eval-summary-banner${ready ? '' : ' is-blocked'}">
       <div>
-        <div class="eval-summary-main">${sc.passedCases} / ${sc.totalCases} passed · ${ready ? 'Release ready' : 'Gate blocked'}</div>
-        <div class="eval-summary-meta">P0 gate: 100% · P1 gate: ≥ 95% · Source: ${escapeHtml(state.scorecardSource)}</div>
+        <div class="eval-summary-main">${sc.passedCases} of ${sc.totalCases} sample notes passed · ${ready ? 'All checks passing' : 'Needs attention'}</div>
+        <div class="eval-summary-meta">Sample notes I wrote myself (not live hospital charts) · Source: ${escapeHtml(state.scorecardSource)}</div>
         <div class="eval-kpi-strip">
-          <span class="eval-kpi-pill${kpis.safetyFnrPct > 0 ? ' is-alert' : ''}">Safety FNR <strong>${kpis.safetyFnrPct.toFixed(1)}%</strong></span>
-          <span class="eval-kpi-pill${kpis.specificityFprPct > 5 ? ' is-alert' : ''}">Specificity FPR <strong>${kpis.specificityFprPct.toFixed(1)}%</strong></span>
-          <span class="eval-kpi-pill"><strong>6/6</strong> Mutants Killed</span>
-          <span class="eval-kpi-pill"><strong>25/25</strong> Worker/PHI Parity</span>
-          <span class="eval-kpi-pill"><strong>58/58</strong> Free-Text Resilience</span>
+          <span class="eval-kpi-pill${kpis.safetyFnrPct > 0 ? ' is-alert' : ''}">Missed safety flags <strong>${kpis.safetyFnrPct.toFixed(1)}%</strong></span>
+          <span class="eval-kpi-pill${kpis.specificityFprPct > 5 ? ' is-alert' : ''}">False alarms on normal notes <strong>${kpis.specificityFprPct.toFixed(1)}%</strong></span>
         </div>
       </div>
       <div class="eval-summary-actions">
-        <button type="button" class="btn btn-secondary btn-sm" id="runEvalSuiteBtn">Re-run ${sc.totalCases} cases</button>
+        <button type="button" class="btn btn-secondary btn-sm" id="runEvalSuiteBtn">Re-run ${sc.totalCases} notes</button>
       </div>
     </div>
 
@@ -3222,7 +3228,7 @@ function renderEvalsModal() {
         <thead>
           <tr>
             <th>Category</th>
-            <th style="width:70px;">Gate</th>
+            <th style="width:88px;">Priority</th>
             <th class="num" style="width:84px;">Passed</th>
             <th class="num" style="width:76px;">Rate</th>
             <th class="num" style="width:80px;">Status</th>
@@ -3821,10 +3827,10 @@ function bindEvents() {
         ?.resource?.status || 'active';
     const carePlanLabel =
       carePlanStatus === 'on-hold'
-        ? 'FHIR CarePlan on-hold (pending medical rule-out)'
-        : 'FHIR CarePlan active';
+        ? 'Plan on hold pending medical rule-out'
+        : 'Plan active';
     showSignoffConfirmed(
-      `${wasEdited ? 'Edited & signed off' : 'Signed off'} ${ev.caseId} (${MODE_LABELS[ev.mode] || ev.mode}) in ${ev.reviewSec}s — ${carePlanLabel} & logged to Audit.`,
+      `${wasEdited ? 'Edited & signed off' : 'Signed off'} ${ev.caseId} (${MODE_LABELS[ev.mode] || ev.mode}) in ${ev.reviewSec}s — ${carePlanLabel} & added to Review log.`,
       { isOverride: false }
     );
   });
@@ -3871,7 +3877,7 @@ function bindEvents() {
     refreshSignedFhirBundle();
     closeOverridePanel();
     showSignoffConfirmed(
-      `Override recorded in Audit for ${ev.caseId} (${label}) — FHIR DetectedIssue mitigation updated.`,
+      `Override saved to Review log for ${ev.caseId} (${label}) — summary export updated.`,
       { isOverride: true }
     );
   });
@@ -3920,7 +3926,7 @@ function bindEvents() {
     state.byokKey = '';
     el.byokEndpoint.value = '';
     el.byokKey.value = '';
-    el.byokStatus.textContent = 'Config cleared · memory empty';
+    el.byokStatus.textContent = 'Settings cleared';
   });
 
   // Delegated change handler for interactive CPT tie-break selector (single radio or multi checkbox)
@@ -4153,7 +4159,7 @@ async function init() {
 
     if (optionalScorecard && typeof optionalScorecard === 'object') {
       state.scorecard = optionalScorecard;
-      state.scorecardSource = 'CI scorecard JSON';
+      state.scorecardSource = 'Saved sample results';
     }
     updateEvalNavBadge();
 

@@ -2346,7 +2346,7 @@ export function runClinicalRules({
         tier: TIERS.TIER_3_HARD_BLOCK,
         category: 'compliance',
         title: '10th-Visit Medicare Progress Report Required',
-        detail: `Visit count since last progress note is ${effectiveVisits} (threshold: 10 treatment days). Under CMS Benefit Policy Manual Ch. 15 §220.3(D), a qualified licensed PT must author and sign a complete Progress Report (baseline objective comparison, goal status, and skilled justification) before continued billing.`,
+        detail: `This is visit ${effectiveVisits} since the last progress note (Medicare Part B requires a Progress Report every 10 visits). A licensed PT needs to write and sign a Progress Report with updated measurements, goal status, and skilled need before billing more visits.`,
         citationIds: ['CMS-OP-15-220.3'],
         sourceSpan: `Visits since progress note: ${effectiveVisits}`,
       });
@@ -2424,6 +2424,23 @@ export function runClinicalRules({
         billing.tieResolvedByClinician && resolvedTieCodes.length >= tieUnitsToAllocate
       );
       const selectedList = resolvedTieCodes.join(', ');
+      const formatCodeList = (codes) =>
+        codes.length <= 1
+          ? codes[0] || ''
+          : codes.length === 2
+            ? `${codes[0]} and ${codes[1]}`
+            : `${codes.slice(0, -1).join(', ')}, and ${codes[codes.length - 1]}`;
+      const tiedPhrase = formatCodeList(tiedCodes);
+      const selectedPhrase = formatCodeList(resolvedTieCodes);
+      const tiedAlloc = (Array.isArray(billing.allocations) ? billing.allocations : []).find((a) =>
+        tiedCodes.includes(a.code)
+      );
+      const remMin = tiedAlloc && typeof tiedAlloc.remainder === 'number' ? tiedAlloc.remainder : null;
+      const totalUnitsPhrase = `${billing.totalUnits} ${billing.totalUnits === 1 ? 'unit' : 'units'}`;
+      const tieLead =
+        remMin !== null
+          ? `${tiedPhrase} each have ${remMin} leftover ${remMin === 1 ? 'minute' : 'minutes'}.`
+          : `${tiedPhrase} have the same leftover minutes.`;
       findings.push({
         id: 'CPT_REMAINDER_TIE',
         tier: TIERS.TIER_2_CONFIRM_REQUIRED,
@@ -2432,8 +2449,8 @@ export function runClinicalRules({
           ? `8-Minute Rule Remainder Tie Resolved (${selectedList})`
           : '8-Minute Rule Remainder Unit Tie',
         detail: resolved
-          ? `Equal remainder minutes between ${tiedList}. Clinician selected ${selectedList} to receive the ${tieUnitsToAllocate} tied remaining unit(s) (total: ${billing.totalUnits} billable unit(s)). Audit transparency preserved.`
-          : `Equal remainder minutes between ${tiedList}. Provisional allocation preserves total units (${billing.totalUnits}), but clinician must confirm which ${tieUnitsToAllocate} timed CPT code(s) receive the remaining unit(s).`,
+          ? `${tieLead} You picked ${selectedPhrase} for the ${tieUnitsToAllocate === 1 ? 'extra unit' : `${tieUnitsToAllocate} extra units`} (${totalUnitsPhrase} total).`
+          : `${tieLead} You still bill ${totalUnitsPhrase}. ${tieUnitsToAllocate === 1 ? 'Pick which code gets the extra one.' : `Pick which ${tieUnitsToAllocate} codes get the extra units.`}`,
         citationIds: ['CMS-8MIN-5-20'],
         sourceSpan: billing.formulaExplanation || tiedList,
         tieResolvedByClinician: resolved,
@@ -2671,7 +2688,7 @@ export function runClinicalRules({
       tier: TIERS.TIER_2_CONFIRM_REQUIRED,
       category: 'grounding',
       title: 'Unstated ROM Marked [NOT STATED IN VISIT]',
-      detail: `No numeric measurement was stated for ${joints}. Placeholder [NOT STATED IN VISIT] inserted without fabrication — enter measured degrees or confirm intentional omission.`,
+      detail: `No number in the note for ${joints}, so it says [NOT STATED IN VISIT]. Add the degrees or confirm you skipped it.`,
       citationIds: [],
       sourceSpan: unstatedRoms[0].source_quote || joints,
     });
@@ -2742,7 +2759,7 @@ export function runClinicalRules({
         tier: TIERS.TIER_3_HARD_BLOCK,
         category: 'compliance',
         title: 'Homebound Eligibility Contradiction',
-        detail: `Documented activity contradicts Medicare Homebound criteria ("${effectiveContra}"). Frequent or routine independent non-medical community outings or independent driving disqualify Home Health PT under CMS Benefit Policy Manual Ch. 7 §30.1.1.`,
+        detail: `The note mentions activity that conflicts with Medicare homebound rules ("${effectiveContra}"). Routine independent outings or driving to errands usually disqualify Home Health PT under Medicare Part A.`,
         citationIds: ['CMS-HH-7-30'],
         sourceSpan: effectiveContra,
       });
@@ -2785,8 +2802,8 @@ export function runClinicalRules({
       category: 'compliance',
       title: 'Weak Skilled Medical Necessity Language',
       detail: isFlowsheetOnly
-        ? `Note documents an unskilled exercise flowsheet ("${triggerSpan}") without skilled PT clinical reasoning, cueing, biomechanical modification, progression, or Jimmo maintenance rationale. Add skilled justification to support Medicare medical necessity.`
-        : `Note contains non-skilled boilerplate ("${triggerSpan}") without documented skilled PT cues, progression, Jimmo maintenance rationale, or clinical reasoning. Add objective cueing/modifications to support medical necessity.`,
+        ? `This reads like an exercise list ("${triggerSpan}") without showing why it took a licensed PT. Add your clinical reasoning, hands-on or verbal cues, progressions, or maintenance rationale to support Medicare medical necessity.`
+        : `The phrasing "${triggerSpan}" is too generic to show skilled PT care. Add the specific cues, adjustments, progressions, or maintenance rationale you used to support Medicare medical necessity.`,
       citationIds: [citationId],
       sourceSpan: triggerSpan,
     });
@@ -2803,7 +2820,7 @@ export function runClinicalRules({
       category: 'grounding',
       title: 'Grounded Draft Ready for Sign-Off',
       detail:
-        'All active ClinicalGuard deterministic checks passed for this encounter — clinician judgment remains required.',
+        'All active ClinicalGuard checks passed for this note — clinician judgment is still required.',
       citationIds: Array.isArray(grounding?.validCitedChunkIds) ? grounding.validCitedChunkIds : [],
       sourceSpan: null,
     });
