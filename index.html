@@ -11,7 +11,7 @@
   <meta property="og:url" content="https://davidbeltramo.github.io/clinicalguard-copilot/">
   <meta property="og:title" content="ClinicalGuard — Safety &amp; Medicare Checks for PT Notes">
   <meta property="og:description" content="Clickable web demo built with sample outpatient and home health PT notes. Checks post-op precautions, Medicare 8-Minute Rule math, overdue 10th-visit reports, and patient details before anything leaves your computer.">
-  <meta property="og:image" content="https://davidbeltramo.github.io/clinicalguard-copilot/docs/clinicalguard-linkedin-card.png?v=2">
+  <meta property="og:image" content="https://davidbeltramo.github.io/clinicalguard-copilot/docs/clinicalguard-linkedin-card.png?v=3">
   <meta property="og:image:type" content="image/png">
   <meta property="og:image:width" content="2400">
   <meta property="og:image:height" content="1260">
@@ -19,7 +19,7 @@
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="ClinicalGuard — Safety &amp; Medicare Checks for PT Notes">
   <meta name="twitter:description" content="Checks post-op precautions, Medicare 8-Minute Rule math, overdue 10th-visit reports, and patient details before anything leaves your computer.">
-  <meta name="twitter:image" content="https://davidbeltramo.github.io/clinicalguard-copilot/docs/clinicalguard-linkedin-card.png?v=2">
+  <meta name="twitter:image" content="https://davidbeltramo.github.io/clinicalguard-copilot/docs/clinicalguard-linkedin-card.png?v=3">
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230F766E'/%3E%3Cpath d='M16 5.5L25 9.2V16C25 21.8 21.1 26.2 16 28C10.9 26.2 7 21.8 7 16V9.2L16 5.5Z' fill='none' stroke='%23FFFFFF' stroke-width='2.2' stroke-linejoin='round'/%3E%3Cpath d='M16 11.5V20.5M11.5 16H20.5' stroke='%23FFFFFF' stroke-width='2.2' stroke-linecap='round'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="./app/tokens.css?v=7">
   <link rel="stylesheet" href="./app/styles.css?v=10">
@@ -67,8 +67,8 @@
 
       <div class="topbar-right">
         <button type="button" class="nav-link" id="openBriefBtn">Brief</button>
-        <button type="button" class="nav-link tabular" id="openEvalsBtn">Evals <span id="evalNavCount">--/100</span></button>
-        <button type="button" class="nav-link" id="openAuditBtn">Audit <span class="nav-count" id="auditNavCount">0</span></button>
+        <button type="button" class="nav-link tabular" id="openEvalsBtn">Sample checks <span id="evalNavCount" style="display:none">--/100</span></button>
+        <button type="button" class="nav-link" id="openAuditBtn">Review log <span class="nav-count" id="auditNavCount">0</span></button>
         <button type="button" class="icon-btn" id="themeToggleBtn" aria-label="Switch to dark mode" title="Toggle theme">
           <svg id="themeIconSun" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="display:none">
             <circle cx="12" cy="12" r="4"/>
@@ -91,15 +91,15 @@
           <button type="button" class="engine-option active" id="engineLocalBtn" aria-pressed="true">
             <span class="engine-dot" aria-hidden="true"></span>
             <div>
-              <p class="engine-label">Local deterministic</p>
-              <p class="engine-desc">Default $0 mode. Runs locally in browser with zero network requests and zero PHI leaving the device.</p>
+              <p class="engine-label">Local rules</p>
+              <p class="engine-desc">Default offline mode. Runs right in your browser so nothing leaves your computer.</p>
             </div>
           </button>
           <button type="button" class="engine-option" id="engineByokBtn" aria-pressed="false">
             <span class="engine-dot" aria-hidden="true"></span>
             <div>
-              <p class="engine-label">Live Worker / Gemini BYOK</p>
-              <p class="engine-desc">Optional proxy extraction. Dispatches over HTTPS only after the local PHI guard confirms zero matches across note and POC.</p>
+              <p class="engine-label">Optional live AI</p>
+              <p class="engine-desc">Optional AI note reader. Only runs after the local privacy check finds zero patient details.</p>
             </div>
           </button>
 
@@ -113,7 +113,7 @@
               <input id="byokKey" type="password" class="field-input" placeholder="Sent via X-Gemini-Api-Key; never persisted" autocomplete="off">
             </div>
             <div class="byok-footer">
-              <span class="byok-status" id="byokStatus" aria-live="polite">Local deterministic active</span>
+              <span class="byok-status" id="byokStatus" aria-live="polite">Local rules active</span>
               <button type="button" class="btn btn-ghost btn-sm" id="clearByokBtn">Clear config</button>
             </div>
           </div>
@@ -185,11 +185,11 @@
         <div class="note-privacy-bar">
           <span class="privacy-status" id="privacyStatus" aria-live="polite">
             <span class="status-dot safe" aria-hidden="true"></span>
-            <span>Synthetic Demo PHI Guard · No patterns matched</span>
+            <span>Demo privacy check · No patient details found</span>
           </span>
           <div class="privacy-actions">
-            <button type="button" class="btn btn-ghost btn-sm" id="tryPhiBtn">Try PHI check</button>
-            <button type="button" class="btn btn-ghost btn-sm" id="tryHallucinationBtn">Test hallucination catch</button>
+            <button type="button" class="btn btn-ghost btn-sm" id="tryPhiBtn">Try privacy check</button>
+            <button type="button" class="btn btn-ghost btn-sm" id="tryHallucinationBtn">Test AI mistake</button>
           </div>
         </div>
 
@@ -203,7 +203,7 @@
 
         <div class="hallucination-alert" id="hallucinationAlert" role="status" aria-live="polite">
           <div class="hallucination-alert-body">
-            <p class="hallucination-alert-title" id="hallucinationAlertTitle">Simulated hostile LLM extraction active — hallucinations caught locally</p>
+            <p class="hallucination-alert-title" id="hallucinationAlertTitle">Sample AI mistake active: made-up numbers caught locally</p>
             <div class="hallucination-tokens" id="hallucinationTokens"></div>
           </div>
           <button type="button" class="btn btn-secondary btn-sm" id="resetHallucinationBtn">Reset simulation</button>
@@ -211,7 +211,7 @@
 
         <div class="note-editor-wrap">
           <label for="noteTextarea" class="sr-only">Clinical visit note text</label>
-          <textarea id="noteTextarea" class="note-textarea" spellcheck="true" placeholder="Paste or enter a synthetic physical therapy visit note..."></textarea>
+          <textarea id="noteTextarea" class="note-textarea" spellcheck="true" placeholder="Paste or enter a sample physical therapy visit note..."></textarea>
         </div>
 
         <div class="note-footer">
@@ -294,16 +294,16 @@
         <button type="button" class="btn btn-secondary btn-sm" id="openGuidelinesBtn">Supporting guidelines (0)</button>
         <button type="button" class="btn btn-secondary btn-sm" id="openFhirBtn">
           <span class="footer-dot" id="fhirFooterDot" aria-hidden="true"></span>
-          <span id="fhirFooterLabel">FHIR R4 bundle · Valid</span>
+          <span id="fhirFooterLabel">Summary export · Ready</span>
         </button>
       </div>
     </section>
   </main>
 
   <footer class="site-footer" id="siteFooter" role="contentinfo">
-    <p class="footer-line"><strong>Non-Device Clinical Documentation Prototype (FDA 21st Century Cures §3060(a) Scope):</strong> For asynchronous documentation verification &amp; portfolio demonstration only — not an FDA-cleared medical device and never a substitute for independent licensed clinician judgment, diagnosis, or medical orders.</p>
-    <p class="footer-line">100% synthetic clinical scenarios &amp; public CMS / APTA / AAOS / HL7 FHIR R4 references. Never enter real patient PHI.</p>
-    <p class="footer-line footer-attribution">Built by David Beltramo, PT, DPT · <a href="https://github.com/davidbeltramo/clinicalguard-copilot" target="_blank" rel="noopener noreferrer">Source &amp; Product Spec (GitHub ↗)</a> · <a href="https://www.linkedin.com/in/david-beltramo-320601267/" target="_blank" rel="noopener noreferrer">LinkedIn ↗</a></p>
+    <p class="footer-line"><strong>Sample PT Note Demo:</strong> Built to explore safer note review using made-up outpatient and home health cases. Not a medical device, and never replaces licensed clinician judgment, diagnosis, or medical orders.</p>
+    <p class="footer-line">All notes are sample data with public CMS, APTA, and AAOS guideline links. Never enter real patient information.</p>
+    <p class="footer-line footer-attribution">Built by David Beltramo, PT, DPT · <a href="https://github.com/davidbeltramo/clinicalguard-copilot" target="_blank" rel="noopener noreferrer">Source &amp; Product Spec (GitHub ↗)</a> · <a href="https://www.linkedin.com/in/david-beltramo/" target="_blank" rel="noopener noreferrer">LinkedIn ↗</a></p>
   </footer>
 
   <!-- Slide-Over Backdrop -->
@@ -313,8 +313,8 @@
   <aside class="drawer" id="briefDrawer" role="dialog" aria-modal="true" aria-labelledby="briefDrawerTitle" aria-hidden="true" inert tabindex="-1">
     <div class="drawer-header">
       <div>
-        <h2 class="drawer-title" id="briefDrawerTitle">Product &amp; architecture brief</h2>
-        <div class="drawer-subtitle">60-second walkthrough, deterministic design boundary &amp; rollout gates</div>
+        <h2 class="drawer-title" id="briefDrawerTitle">About ClinicalGuard</h2>
+        <div class="drawer-subtitle">60-second walkthrough, how the rules work, and what I left out</div>
       </div>
       <button type="button" class="icon-btn" data-close-drawer aria-label="Close brief drawer">
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
@@ -345,7 +345,7 @@
   <aside class="drawer" id="fhirDrawer" role="dialog" aria-modal="true" aria-labelledby="fhirDrawerTitle" aria-hidden="true" inert tabindex="-1">
     <div class="drawer-header">
       <div>
-        <h2 class="drawer-title" id="fhirDrawerTitle">FHIR R4 bundle</h2>
+        <h2 class="drawer-title" id="fhirDrawerTitle">Summary export (FHIR JSON)</h2>
         <div class="drawer-subtitle" id="fhirDrawerSub">Zero-PHI HL7 FHIR R4 collection payload</div>
       </div>
       <button type="button" class="icon-btn" data-close-drawer aria-label="Close FHIR drawer">

@@ -934,7 +934,7 @@ function syncEngineModeUI() {
   }
 
   if (!isByok) {
-    el.byokStatus.textContent = 'Local deterministic active';
+    el.byokStatus.textContent = 'Local rules active';
     return;
   }
 
@@ -1650,7 +1650,7 @@ async function runEvaluation({
     hasCustomHint && footerHint === 'Auto-checks locally as you type'
       ? `${statusHint.trim()} (${elapsedMs.toFixed(1)} ms)`
       : footerHint === 'Auto-checks locally as you type'
-        ? `Checked locally in ${elapsedMs.toFixed(1)} ms`
+        ? 'Checked locally as you type'
         : `${footerHint} (${elapsedMs.toFixed(0)} ms)`;
 
   renderPrivacyBanner(result.phiCheck);
@@ -1676,7 +1676,7 @@ function renderPrivacyBanner(phiCheck) {
   state.phiBlocked = blocked;
   if (!blocked) {
     el.privacyStatus.innerHTML =
-      '<span class="status-dot safe" aria-hidden="true"></span><span>Synthetic Demo PHI Guard · No patterns matched</span>';
+      '<span class="status-dot safe" aria-hidden="true"></span><span>Demo privacy check · No patient details found</span>';
     el.phiAlert.classList.remove('visible');
     el.tryPhiBtn.hidden = false;
     if (el.tryHallucinationBtn) {
@@ -1688,7 +1688,7 @@ function renderPrivacyBanner(phiCheck) {
   const findings = Array.isArray(phiCheck.findings) ? phiCheck.findings : [];
   const count = findings.length;
   el.privacyStatus.innerHTML =
-    `<span class="status-dot danger" aria-hidden="true"></span><span>Synthetic Demo PHI Guard · ${count} identifier${count === 1 ? '' : 's'} held on device</span>`;
+    `<span class="status-dot danger" aria-hidden="true"></span><span>Demo privacy check · ${count} patient detail${count === 1 ? '' : 's'} kept on your computer</span>`;
   el.tryPhiBtn.hidden = true;
   if (el.tryHallucinationBtn) {
     el.tryHallucinationBtn.hidden = true;
@@ -2500,7 +2500,7 @@ function renderFooterButtons(result) {
 
   const valid = Boolean(result.fhirValidation?.valid);
   el.fhirFooterDot.classList.toggle('invalid', !valid);
-  el.fhirFooterLabel.textContent = valid ? 'FHIR R4 bundle · Valid' : 'FHIR R4 bundle · Issue';
+  el.fhirFooterLabel.textContent = valid ? 'Summary export · Ready' : 'Summary export · Needs review';
 }
 
 /* ==================== Sign-Off & Audit Logging ==================== */
@@ -2845,7 +2845,7 @@ function renderFhirDrawer() {
   if (!res) return;
   const valid = Boolean(res.fhirValidation?.valid);
   const entries = Array.isArray(res.fhirBundle?.entry) ? res.fhirBundle.entry : [];
-  el.fhirDrawerSub.textContent = `${entries.length} resource${entries.length === 1 ? '' : 's'} · Zero-PHI HL7 FHIR R4 Bundle`;
+  el.fhirDrawerSub.textContent = `${entries.length} resource${entries.length === 1 ? '' : 's'} · Structured EHR summary`;
   el.fhirValidationTag.className = `status-tag ${valid ? 'pass' : 'fail'}`;
   el.fhirValidationTag.textContent = valid ? 'Schema valid' : 'Validation error';
 
@@ -2872,105 +2872,95 @@ function openFhirDrawer(triggerEl) {
 function renderBriefDrawer() {
   if (!el.briefDrawerBody) return;
   const m = computeOverrideMetrics(state.auditEvents);
-  const sc = state.scorecard;
-  const evalBadge = sc
-    ? `${sc.passedCases}/${sc.totalCases} RELEASE_READY`
-    : '100/100 RELEASE_READY';
 
   el.briefDrawerBody.innerHTML = `
     <section class="brief-block">
       <div class="brief-block-head">
         <span class="brief-index">01</span>
-        <h3 class="brief-block-title">60-second guided walkthrough</h3>
+        <h3 class="brief-block-title">60-second walkthrough</h3>
       </div>
-      <p class="brief-lead">Jump straight into three clinical stress tests or the blank PT sandbox. Everything runs deterministically in your browser with zero PHI egress.</p>
+      <p class="brief-lead">Pick a sample note below and see what the checks catch in about a minute.</p>
       <div class="brief-jump-list">
         <button type="button" class="brief-jump-btn" data-brief-jump="OP-02">
           <span class="brief-jump-title">
-            <span>OP-02 · Posterior THA precaution, 10th-visit &amp; live CPT tie</span>
+            <span>OP-02 · Posterior THA, 10th-visit &amp; CPT tie</span>
             <span class="brief-jump-arrow">Load case →</span>
           </span>
-          <span class="brief-jump-desc">Blocks unsafe 110° hip flexion stretch, gates Visit-10 Medicare Progress Report, marks deferred ROM [NOT STATED IN VISIT], and resolves a 35-min CPT tie live in HL7 FHIR R4.</span>
+          <span class="brief-jump-desc">Posterior THA precautions, a 10th-visit Progress Report that's due, and two CPT codes tied on minutes.</span>
         </button>
         <button type="button" class="brief-jump-btn" data-brief-jump="OP-04">
           <span class="brief-jump-title">
-            <span>OP-04 · Acute DVT red flag &amp; wrong-side laterality block</span>
+            <span>OP-04 · Acute DVT &amp; wrong-side ROM</span>
             <span class="brief-jump-arrow">Load case →</span>
           </span>
-          <span class="brief-jump-desc">Post-op Left TKA POD 9 with acute unilateral calf swelling (Modified Wells 3) and erroneous copy-pasted Right knee ROM — holds exercise billing and care plan pending urgent DVT rule-out.</span>
+          <span class="brief-jump-desc">Signs of an acute DVT, plus ROM charted on the wrong side.</span>
         </button>
         <button type="button" class="brief-jump-btn" data-brief-jump="HH-02">
           <span class="brief-jump-title">
-            <span>HH-02 · Home Health PT (Part A) homebound conflict</span>
+            <span>HH-02 · Home Health homebound conflict</span>
             <span class="brief-jump-arrow">Load case →</span>
           </span>
-          <span class="brief-jump-desc">Switches to the Home Health PT rule pack (Day X of 30 reassessment), blocks non-homebound independent driving contradiction (CMS-HH-7-30), and flags vague unskilled wording.</span>
+          <span class="brief-jump-desc">A home health note where the patient's activity doesn't match homebound status.</span>
         </button>
         <button type="button" class="brief-jump-btn" data-brief-jump="__blank__">
           <span class="brief-jump-title">
-            <span>Blank PT Sandbox · Test with your own free text</span>
+            <span>Blank PT Sandbox</span>
             <span class="brief-jump-arrow">Open sandbox →</span>
           </span>
-          <span class="brief-jump-desc">Start from scratch with free-text clinical notes, automatic Diagnosis-to-precaution enforcement, and one-click Outpatient &amp; Home Health stress tests.</span>
+          <span class="brief-jump-desc">Start with an empty note and type your own.</span>
         </button>
       </div>
-      <p class="brief-tip">Next: click <strong>Try PHI check</strong> or <strong>Test hallucination catch</strong> above any visit note to watch local PHI blocking and anti-hallucination verification fire live.</p>
+      <p class="brief-tip">Click <strong>Try privacy check</strong> or <strong>Test AI mistake</strong> above any note to see both checks run live.</p>
     </section>
 
     <section class="brief-block">
       <div class="brief-block-head">
         <span class="brief-index">02</span>
-        <h3 class="brief-block-title">Why deterministic truth beats prompt-only copilots</h3>
+        <h3 class="brief-block-title">Why fixed rules handle safety and billing</h3>
       </div>
-      <p class="brief-lead">Prompt-only clinical copilots drift on billing arithmetic, negation boundaries, and safety recall. ClinicalGuard separates stochastic prose extraction from auditable deterministic verification:</p>
+      <p class="brief-lead">Safety precautions and Medicare rules have right answers, so the same note should get the same result every time.</p>
       <ul class="brief-list">
-        <li><strong>Strict extraction contract:</strong> Any LLM backend only outputs JSON matching <code>extract_clinical_bundle</code>; zero LLM arithmetic and zero autonomous clinical sign-off.</li>
-        <li><strong>Auditable rule engines:</strong> Linear-time O(n) 12-category PHI guard (100% Client ↔ Worker parity), ConText negation/temporality scoping, signed verbatim ROM/CPT grounding, CMS 8-Minute Rule &amp; Home Health G-codes, 11 red-flag domains, and side-aware LOINC HL7 FHIR R4 assembly.</li>
-        <li><strong>Non-gameable CI gate:</strong> ${escapeHtml(evalBadge)} (0.0% P0 Safety FNR · 0.0% Negative-Control FPR · 6/6 Mutants Killed · 25/25 Worker/PHI Parity · 58/58 Free-Text Resilience).</li>
+        <li>Fixed rules give the same answer every time you run them, so the result doesn't change from one run to the next.</li>
+        <li>Each alert quotes the exact line from the note and links to the CMS, APTA, or AAOS guideline behind it.</li>
+        <li>Optional AI only helps read the wording of the note. It never decides what's safe or how many units to bill.</li>
       </ul>
     </section>
 
     <section class="brief-block">
       <div class="brief-block-head">
         <span class="brief-index">03</span>
-        <h3 class="brief-block-title">3-stage rollout &amp; PM KPIs (tied to live Audit)</h3>
+        <h3 class="brief-block-title">How a clinic would roll this out</h3>
       </div>
       <div class="brief-stage-grid">
         <div class="brief-stage">
-          <strong>Stage 0 · Shadow eval (200+ de-identified notes)</strong>
-          Run silently against signed PT charts and billing rules to calibrate Tier 1/2/3 gates before clinician exposure.
+          <strong>Stage 0 · Test on past notes</strong>
+          Run it on old, finished notes to see what it would have flagged, with no effect on patient care.
         </div>
         <div class="brief-stage">
-          <strong>Stage 1 · Assisted review + mandatory human sign-off</strong>
-          Launch inline quote-highlighted flags and structured override reason tags feeding weekly eval regression updates.
+          <strong>Stage 1 · Clinician review with sign-off</strong>
+          Alerts go to the treating PT, who reviews each one and signs off before the note is final.
         </div>
         <div class="brief-stage">
-          <strong>Stage 2 · Exception-only billing routing</strong>
-          Clinician sign-off stays 100% human; clean Tier 1 notes clear automated billing checks while flagged exceptions route to review.
+          <strong>Stage 2 · Flag only exceptions for billing</strong>
+          Once the team trusts it, billing only sees the notes that need a second look.
         </div>
-      </div>
-      <div class="brief-kpi-row">
-        <span class="brief-kpi-chip"><strong>0.0%</strong> fabricated numbers</span>
-        <span class="brief-kpi-chip"><strong>100%</strong> 8-Min math</span>
-        <span class="brief-kpi-chip"><strong>≤ 18%</strong> major rewrite</span>
-        <span class="brief-kpi-chip"><strong>100%</strong> quote coverage</span>
       </div>
       <div class="brief-audit-bar">
-        <span>Live session Audit: <strong>${m.totalReviews}</strong> review${m.totalReviews === 1 ? '' : 's'} · <strong>${m.overrideRatePct}%</strong> override · <strong>${m.hardBlockCatchCount}</strong> hard block${m.hardBlockCatchCount === 1 ? '' : 's'}</span>
-        <button type="button" class="btn btn-secondary btn-sm" data-brief-open-audit>Open Audit log</button>
+        <span>Live session review: <strong>${m.totalReviews}</strong> review${m.totalReviews === 1 ? '' : 's'} · <strong>${m.overrideRatePct}%</strong> override · <strong>${m.hardBlockCatchCount}</strong> hard block${m.hardBlockCatchCount === 1 ? '' : 's'}</span>
+        <button type="button" class="btn btn-secondary btn-sm" data-brief-open-audit>Open Review log</button>
       </div>
     </section>
 
     <section class="brief-block">
       <div class="brief-block-head">
         <span class="brief-index">04</span>
-        <h3 class="brief-block-title">What was deliberately ruled out &amp; why</h3>
+        <h3 class="brief-block-title">What I left out on purpose</h3>
       </div>
       <ul class="brief-list">
-        <li><strong>No ambient audio pipeline in this prototype:</strong> Native to asynchronous text-note verification using exact clickable note-span quotes — zero fake audio timestamps or voice-capture liability.</li>
-        <li><strong>No silent copy-forward or AI billing math:</strong> Unstated measurements stay <code>[NOT STATED IN VISIT]</code>; tied 8-Minute Rule remainder units require explicit clinician selection.</li>
-        <li><strong>No out-of-scope physician orders or specialty guessing:</strong> Prescribing, PRP/injections, imaging orders, and surgical clearance trigger fail-closed abstention (<code>chunks: []</code>); non-ortho/non-HH specialties emit a transparent scope notice.</li>
-        <li><strong>No overridable PHI lock:</strong> Active PHI disables Approve, Edit, Override, and all outbound API calls until redacted on-device.</li>
+        <li>No live audio recording of patient visits.</li>
+        <li>No guessing at missing ROM numbers, and no AI doing billing math.</li>
+        <li>No doctor orders, prescribing, or injection advice.</li>
+        <li>No skipping the privacy check before anything leaves your computer.</li>
       </ul>
     </section>
   `;
