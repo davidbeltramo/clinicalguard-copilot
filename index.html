@@ -4,22 +4,22 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' https: http://127.0.0.1:* http://localhost:*; base-uri 'self'; form-action 'none';">
-  <meta name="description" content="ClinicalGuard: Safety and Medicare checks for outpatient and home health PT notes — catches post-op precautions, Medicare 8-Minute Rule math, overdue 10th-visit reports, and common patient details before anything leaves your computer.">
+  <meta name="description" content="ClinicalGuard: Safety and Medicare checks for outpatient and home health PT notes — catches post-op precautions, Medicare 8-Minute Rule math, 10th-visit progress reports due today, and common patient details before anything leaves your computer.">
   <meta name="author" content="David Beltramo, PT, DPT">
   <title>ClinicalGuard — Safety &amp; Medicare Checks for PT Notes</title>
   <meta property="og:type" content="website">
   <meta property="og:url" content="https://davidbeltramo.github.io/clinicalguard-copilot/">
   <meta property="og:title" content="ClinicalGuard — Safety &amp; Medicare Checks for PT Notes">
-  <meta property="og:description" content="Clickable web demo built with sample outpatient and home health PT notes. Checks post-op precautions, Medicare 8-Minute Rule math, overdue 10th-visit reports, and patient details before anything leaves your computer.">
-  <meta property="og:image" content="https://davidbeltramo.github.io/clinicalguard-copilot/docs/clinicalguard-linkedin-card.png?v=4">
+  <meta property="og:description" content="Clickable web demo built with sample outpatient and home health PT notes. Checks post-op precautions, Medicare 8-Minute Rule math, 10th-visit progress reports due today, and patient details before anything leaves your computer.">
+  <meta property="og:image" content="https://davidbeltramo.github.io/clinicalguard-copilot/docs/clinicalguard-linkedin-card.png?v=5">
   <meta property="og:image:type" content="image/png">
   <meta property="og:image:width" content="2400">
   <meta property="og:image:height" content="1260">
-  <meta property="og:image:alt" content="ClinicalGuard safety and Medicare checks flagging a posterior hip precaution conflict, overdue 10th-visit progress report, 8-Minute Rule tie, and deferred ROM.">
+  <meta property="og:image:alt" content="ClinicalGuard safety and Medicare checks flagging a posterior hip precaution conflict, 10th-visit progress report due today, 8-Minute Rule tie, and deferred ROM.">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="ClinicalGuard — Safety &amp; Medicare Checks for PT Notes">
-  <meta name="twitter:description" content="Checks post-op precautions, Medicare 8-Minute Rule math, overdue 10th-visit reports, and patient details before anything leaves your computer.">
-  <meta name="twitter:image" content="https://davidbeltramo.github.io/clinicalguard-copilot/docs/clinicalguard-linkedin-card.png?v=4">
+  <meta name="twitter:description" content="Checks post-op precautions, Medicare 8-Minute Rule math, 10th-visit progress reports due today, and patient details before anything leaves your computer.">
+  <meta name="twitter:image" content="https://davidbeltramo.github.io/clinicalguard-copilot/docs/clinicalguard-linkedin-card.png?v=5">
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230F766E'/%3E%3Cpath d='M16 5.5L25 9.2V16C25 21.8 21.1 26.2 16 28C10.9 26.2 7 21.8 7 16V9.2L16 5.5Z' fill='none' stroke='%23FFFFFF' stroke-width='2.2' stroke-linejoin='round'/%3E%3Cpath d='M16 11.5V20.5M11.5 16H20.5' stroke='%23FFFFFF' stroke-width='2.2' stroke-linecap='round'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="./app/tokens.css?v=7">
   <link rel="stylesheet" href="./app/styles.css?v=11">
@@ -66,8 +66,8 @@
       </div>
 
       <div class="topbar-right">
-        <button type="button" class="nav-link" id="openBriefBtn">Brief</button>
-        <button type="button" class="nav-link tabular" id="openEvalsBtn">Sample checks <span id="evalNavCount" style="display:none">--/100</span></button>
+        <button type="button" class="nav-link" id="openBriefBtn">About</button>
+        <button type="button" class="nav-link" id="openEvalsBtn">Sample notes <span id="evalNavCount" style="display:none"></span></button>
         <button type="button" class="nav-link" id="openAuditBtn">Review log <span class="nav-count" id="auditNavCount">0</span></button>
         <button type="button" class="icon-btn" id="themeToggleBtn" aria-label="Switch to dark mode" title="Toggle theme">
           <svg id="themeIconSun" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="display:none">
@@ -86,8 +86,8 @@
           <span class="settings-live-dot" aria-hidden="true"></span>
         </button>
 
-        <div class="settings-popover" id="settingsPopover" role="region" aria-label="Evaluation engine settings" aria-hidden="true" inert tabindex="-1">
-          <p class="popover-title">Evaluation engine</p>
+        <div class="settings-popover" id="settingsPopover" role="region" aria-label="Note check settings" aria-hidden="true" inert tabindex="-1">
+          <p class="popover-title">Note check settings</p>
           <button type="button" class="engine-option active" id="engineLocalBtn" aria-pressed="true">
             <span class="engine-dot" aria-hidden="true"></span>
             <div>
@@ -99,11 +99,12 @@
             <span class="engine-dot" aria-hidden="true"></span>
             <div>
               <p class="engine-label">Optional live AI</p>
-              <p class="engine-desc">Optional AI note reader. Only runs after the local privacy check finds zero patient details.</p>
+              <p class="engine-desc">Optional AI note reader. Sample notes only — this demo privacy check is not HIPAA Safe Harbor de-identification.</p>
             </div>
           </button>
 
           <div class="byok-config" id="byokConfig" hidden>
+            <p class="engine-desc" style="margin:0 0 8px 0;">Sample notes only — this demo privacy check is not HIPAA Safe Harbor de-identification.</p>
             <div>
               <label for="byokEndpoint" class="field-label">Live AI service URL</label>
               <input id="byokEndpoint" type="url" class="field-input" value="https://clinicalguard-copilot-api.david-beltramo.workers.dev/api/extract-clinical" placeholder="https://clinicalguard-copilot-api.david-beltramo.workers.dev/api/extract-clinical" autocomplete="off">
@@ -232,7 +233,7 @@
         <div class="verdict-top">
           <span class="tier-pill tier-1" id="tierPill">
             <span class="status-dot safe" aria-hidden="true"></span>
-            <span id="tierLabel">Ready to sign</span>
+            <span id="tierLabel">Ready for PT review</span>
           </span>
           <div class="verdict-metrics" id="verdictMetrics"></div>
         </div>
@@ -244,7 +245,7 @@
         </label>
 
         <div class="signoff-bar">
-          <button type="button" class="btn btn-primary" id="approveBtn">Approve &amp; sign</button>
+          <button type="button" class="btn btn-primary" id="approveBtn">Mark reviewed</button>
           <button type="button" class="btn btn-secondary" id="editActionBtn">Edit</button>
           <button type="button" class="btn btn-ghost" id="overrideActionBtn">Override</button>
           <span class="signoff-helper" id="signoffHelper" hidden>Fix blocked items or override with a written reason</span>
@@ -257,8 +258,8 @@
               <select id="overrideReason" class="field-select"></select>
             </div>
             <div>
-              <label for="overrideRationale" class="field-label" id="rationaleLabel">Clinical rationale (required, min 12 chars)</label>
-              <input id="overrideRationale" type="text" class="field-input" required minlength="12" aria-describedby="overrideRationaleError" placeholder="Document clinical justification for the audit log (min 12 chars)">
+              <label for="overrideRationale" class="field-label" id="rationaleLabel">Clinical rationale (required — enter a short reason)</label>
+              <input id="overrideRationale" type="text" class="field-input" required minlength="12" aria-describedby="overrideRationaleError" placeholder="Enter a short clinical reason for this session's review log">
               <p class="field-error" id="overrideRationaleError" role="alert" hidden></p>
             </div>
           </div>
@@ -276,7 +277,7 @@
             <path d="M8 2.2L14.2 13.2H1.8L8 2.2Z" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/>
             <path d="M8 6.4V9.6M8 11.4H8.01" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
           </svg>
-          <span id="signoffConfirmedText">Signed off and recorded in audit log.</span>
+          <span id="signoffConfirmedText">Marked reviewed. Saved to this session's review log.</span>
         </div>
       </div>
 
@@ -330,7 +331,7 @@
     <div class="drawer-header">
       <div>
         <h2 class="drawer-title" id="guidelinesDrawerTitle">Supporting guidelines</h2>
-        <div class="drawer-subtitle" id="guidelinesDrawerSub">Retrieved locally from public CMS, APTA, AAOS, and HL7 excerpts</div>
+        <div class="drawer-subtitle" id="guidelinesDrawerSub">Matched locally from public CMS, APTA, and AAOS guidelines</div>
       </div>
       <button type="button" class="icon-btn" data-close-drawer aria-label="Close guidelines drawer">
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
@@ -341,14 +342,14 @@
     <div class="drawer-body" id="guidelinesDrawerBody"></div>
   </aside>
 
-  <!-- Right Slide-Over Drawer: FHIR R4 Bundle -->
+  <!-- Right Slide-Over Drawer: Summary Export -->
   <aside class="drawer" id="fhirDrawer" role="dialog" aria-modal="true" aria-labelledby="fhirDrawerTitle" aria-hidden="true" inert tabindex="-1">
     <div class="drawer-header">
       <div>
-        <h2 class="drawer-title" id="fhirDrawerTitle">Summary export (FHIR JSON)</h2>
-        <div class="drawer-subtitle" id="fhirDrawerSub">Structured EHR summary (no patient info)</div>
+        <h2 class="drawer-title" id="fhirDrawerTitle">Summary export</h2>
+        <div class="drawer-subtitle" id="fhirDrawerSub">Structured summary export (sample data only)</div>
       </div>
-      <button type="button" class="icon-btn" data-close-drawer aria-label="Close FHIR drawer">
+      <button type="button" class="icon-btn" data-close-drawer aria-label="Close summary export drawer">
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
           <path d="M18 6L6 18M6 6l12 12"/>
         </svg>
@@ -356,23 +357,23 @@
     </div>
     <div class="drawer-body">
       <div class="fhir-toolbar">
-        <span class="status-tag pass" id="fhirValidationTag">Format valid</span>
+        <span class="status-tag pass" id="fhirValidationTag">Ready</span>
         <button type="button" class="btn btn-secondary btn-sm" id="copyFhirBtn">Copy JSON</button>
       </div>
-      <div class="fhir-resource-pills" id="fhirResourcePills"></div>
+      <div class="fhir-resource-pills" id="fhirResourcePills" hidden></div>
       <pre class="json-pre" id="fhirJsonPre" tabindex="0"></pre>
     </div>
   </aside>
 
-  <!-- Modal: Evaluation Suite -->
+  <!-- Modal: Sample Notes -->
   <div class="modal-wrap" id="evalsModal" role="dialog" aria-modal="true" aria-labelledby="evalsModalTitle" aria-hidden="true" inert tabindex="-1">
     <div class="modal">
       <div class="modal-header">
         <div>
-          <h2 class="drawer-title" id="evalsModalTitle">Sample note checks</h2>
-          <div class="drawer-subtitle" id="evalsModalSub">100 sample notes testing safety, Medicare billing, note accuracy, and privacy</div>
+          <h2 class="drawer-title" id="evalsModalTitle">Sample notes</h2>
+          <div class="drawer-subtitle" id="evalsModalSub">100 sample notes I wrote (45 normal) covering safety, Medicare billing, note accuracy, and privacy</div>
         </div>
-        <button type="button" class="icon-btn" data-close-modal aria-label="Close evaluation modal">
+        <button type="button" class="icon-btn" data-close-modal aria-label="Close sample notes modal">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
             <path d="M18 6L6 18M6 6l12 12"/>
           </svg>
@@ -382,15 +383,15 @@
     </div>
   </div>
 
-  <!-- Modal: Audit Log -->
+  <!-- Modal: Review Log -->
   <div class="modal-wrap" id="auditModal" role="dialog" aria-modal="true" aria-labelledby="auditModalTitle" aria-hidden="true" inert tabindex="-1">
     <div class="modal">
       <div class="modal-header">
         <div>
-          <h2 class="drawer-title" id="auditModalTitle">Review audit log</h2>
+          <h2 class="drawer-title" id="auditModalTitle">Review log</h2>
           <div class="drawer-subtitle">Saved in your browser only for this session</div>
         </div>
-        <button type="button" class="icon-btn" data-close-modal aria-label="Close audit modal">
+        <button type="button" class="icon-btn" data-close-modal aria-label="Close review log modal">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
             <path d="M18 6L6 18M6 6l12 12"/>
           </svg>
@@ -400,6 +401,6 @@
     </div>
   </div>
 
-  <script type="module" src="./app/ui.js?v=13"></script>
+  <script type="module" src="./app/ui.js?v=14"></script>
 </body>
 </html>

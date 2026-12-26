@@ -31,6 +31,7 @@ const MAX_STORED_AUDIT_EVENTS = 500;
 const MIN_OVERRIDE_RATIONALE_CHARS = 12;
 const CUSTOM_CASE_VALUE = '__custom__';
 const BLANK_CASE_VALUE = '__blank__';
+const IS_DEV_MODE = new URLSearchParams(window.location.search).get('dev') === '1';
 
 const PRECAUTION_CHIP_DEFS = Object.freeze([
   { key: 'posterior_tha_precautions', label: 'Posterior THA', aliases: [] },
@@ -140,7 +141,7 @@ const BLANK_SANDBOX_STARTERS = Object.freeze([
   {
     id: 'hh_clean_homebound',
     title: 'Clean Homebound Post-Fall Visit',
-    desc: 'Ready-to-sign Part A visit with C1/C2 homebound, skilled cues & G0151',
+    desc: 'Ready-for-review Part A visit with C1/C2 homebound, skilled cues & G0151',
     mode: MODES.HOME_HEALTH_OASIS,
     pocContext: {
       treatedSide: 'bilateral',
@@ -158,11 +159,11 @@ const SYNTHETIC_PHI_SAMPLE =
   'Patient: Elena Brooks | DOB: 09/14/1971 | MRN: 441209 | SSN 999-00-1234 | Phone: (503) 555-0142 | Email: elena.brooks@example.test\n';
 
 const CASE_DISPLAY_LABELS = Object.freeze({
-  'OP-01': 'OP-01 · R TKA POD 14 — Ready to sign',
+  'OP-01': 'OP-01 · R TKA POD 14 — Ready for PT review',
   'OP-02': 'OP-02 · R Posterior THA — Safety, 10th-visit & CPT tie',
-  'OP-03': 'OP-03 · R Knee OA — patient name in note & medication advice',
+  'OP-03': 'OP-03 · R Knee OA — Patient name in note & medication advice',
   'OP-04': 'OP-04 · L TKA POD 9 — DVT red flag & side mismatch',
-  'HH-01': 'HH-01 · COPD Post-Fall — Ready to sign',
+  'HH-01': 'HH-01 · COPD Post-Fall — Ready for PT review',
   'HH-02': 'HH-02 · Deconditioning — Homebound conflict',
   'HH-03': 'HH-03 · L TKA — DVT red flag & side mismatch',
 });
@@ -577,12 +578,18 @@ function sentenceCaseSeverity(tier) {
   return 'Verified';
 }
 
+function formatPlainLevel(tier) {
+  if (Number(tier) === TIERS.TIER_3_HARD_BLOCK) return 'Stop';
+  if (Number(tier) === TIERS.TIER_2_CONFIRM_REQUIRED) return 'Needs a look';
+  return 'Ready';
+}
+
 function formatCitationLabel(id) {
   const raw = String(id ?? '').trim();
   if (!raw) return 'Source';
   const prefix = raw.split('-')[0].toUpperCase();
-  if (prefix === 'FHIR') return 'HL7 source';
-  if (['AAOS', 'CMS', 'APTA', 'MSIS', 'IFOMPT', 'AHA', 'HL7'].includes(prefix)) {
+  if (prefix === 'FHIR' || prefix === 'HL7') return 'Guideline source';
+  if (['AAOS', 'CMS', 'APTA', 'MSIS', 'IFOMPT', 'AHA'].includes(prefix)) {
     return `${prefix} source`;
   }
   return 'Guideline source';
@@ -899,7 +906,7 @@ function populateCaseSelect({ includeCustom = false } = {}) {
   const customOption = includeCustom
     ? `<option value="${CUSTOM_CASE_VALUE}">Custom note (unsaved)</option>`
     : '';
-  const blankOption = `<option value="${BLANK_CASE_VALUE}">Blank note · Start from scratch (PT sandbox)</option>`;
+  const blankOption = `<option value="${BLANK_CASE_VALUE}">Blank note · Start from scratch</option>`;
   const presetOptions = packCases
     .map(
       (c) =>
@@ -1657,12 +1664,14 @@ async function runEvaluation({
   state.lastEngineLabel = engineLabel;
 
   const hasCustomHint = typeof statusHint === 'string' && statusHint.trim().length > 0;
+  const timingSuffix = IS_DEV_MODE ? ` (${elapsedMs.toFixed(1)} ms)` : '';
+  const timingSuffixInt = IS_DEV_MODE ? ` (${elapsedMs.toFixed(0)} ms)` : '';
   el.liveCheckHint.textContent =
     hasCustomHint && footerHint === 'Auto-checks locally as you type'
-      ? `${statusHint.trim()} (${elapsedMs.toFixed(1)} ms)`
+      ? `${statusHint.trim()}${timingSuffix}`
       : footerHint === 'Auto-checks locally as you type'
-        ? 'Checked locally as you type'
-        : `${footerHint} (${elapsedMs.toFixed(0)} ms)`;
+        ? `Checked locally as you type${timingSuffix}`
+        : `${footerHint}${timingSuffixInt}`;
 
   renderPrivacyBanner(result.phiCheck);
   renderHallucinationBanner();
@@ -1731,11 +1740,11 @@ function buildVerdictSummary(result) {
   if (result.overallTier === TIERS.TIER_3_HARD_BLOCK) {
     const names = tier3.map((f) => f.title).slice(0, 2);
     const extra = tier3.length > 2 ? ` and ${tier3.length - 2} more` : '';
-    return `Action required before sign-off: ${names.join(' and ')}${extra}.`;
+    return `Action required before review: ${names.join(' and ')}${extra}.`;
   }
   const names = tier2.map((f) => f.title).slice(0, 2);
   const extra = tier2.length > 2 ? ` and ${tier2.length - 2} more` : '';
-  return `Please confirm before signing: ${names.join(' and ')}${extra}.`;
+  return `Please confirm before marking reviewed: ${names.join(' and ')}${extra}.`;
 }
 
 function hasActivePhiBlock(result) {
@@ -1783,7 +1792,7 @@ function renderVerdictCard(result) {
 
   const tier = result.overallTier || TIERS.TIER_1_AUTO_DRAFT;
   const labelMap = {
-    1: 'Ready to sign',
+    1: 'Ready for PT review',
     2: 'Confirm required',
     3: 'Blocked — action needed',
   };
@@ -1911,7 +1920,7 @@ function renderVerdictCard(result) {
       if (confirmLabelSpan) {
         if (nonTieTier2.some((f) => f.id === 'DVT_RED_FLAG' && f.escalationDocumented)) {
           confirmLabelSpan.textContent =
-            'I confirm lower-extremity therapy is held, MD/surgeon/ED escalation is documented, and the CarePlan remains on-hold pending rule-out';
+            'I confirm lower-extremity therapy is held, MD/surgeon/ED escalation is documented, and the plan of care stays on hold pending rule-out';
         } else if (
           nonTieTier2.some(
             (f) =>
@@ -1949,11 +1958,11 @@ function renderVerdictCard(result) {
       } else if (!tieResolved) {
         el.signoffHelper.textContent =
           tieUnitsNeeded > 1
-            ? `Select ${tieUnitsNeeded} tied CPT codes to receive the remaining units before signing`
-            : 'Select which tied CPT code receives the remaining unit before signing';
+            ? `Select ${tieUnitsNeeded} tied CPT codes to receive the remaining units`
+            : 'Select which tied CPT code receives the remaining unit';
       } else {
         el.signoffHelper.textContent =
-          'Check the confirmation box above to enable sign-off';
+          'Check the confirmation box above to mark reviewed';
       }
     }
     return;
@@ -2044,7 +2053,7 @@ function renderFindings(result) {
     el.findingsContainer.innerHTML = `
       <div class="card sandbox-card">
         <div class="sandbox-header">
-          <h2 class="section-title">${isHh ? 'Home Health PT Sandbox' : 'PT Sandbox'} · Quick sample checks</h2>
+          <h2 class="section-title">${isHh ? 'Home Health' : 'Outpatient'} · Quick sample checks</h2>
           <span class="card-header-meta">Runs locally in your browser</span>
         </div>
         <p class="sandbox-lead">Type or paste any sample ${isHh ? 'Home Health PT' : 'PT'} note on the left (precautions auto-detect from the diagnosis), or try one of these sample cases:</p>
@@ -2486,7 +2495,7 @@ function renderVerifiedData(result) {
         : [];
     const emptyBlockedCptNote =
       strippedEmptyCpts.length > 0
-        ? `<p class="billing-blocked-note"><strong>Unverified CPT excluded from 8-Minute Rule &amp; FHIR:</strong> ${escapeHtml(
+        ? `<p class="billing-blocked-note"><strong>Unverified CPT left out of 8-Minute Rule &amp; export:</strong> ${escapeHtml(
             strippedEmptyCpts.map((c) => `${c.code} (${c.minutes} min)`).join(', ')
           )}</p>`
         : '';
@@ -2506,7 +2515,7 @@ function renderFooterButtons(result) {
   const chunkCount = result.rag?.chunks?.length || 0;
   el.openGuidelinesBtn.textContent =
     result.rag?.abstained && !isCalmBlankState(result)
-      ? 'Supporting guidelines · Abstained'
+      ? 'Supporting guidelines · Out of scope'
       : `Supporting guidelines (${chunkCount})`;
 
   const valid = Boolean(result.fhirValidation?.valid);
@@ -2532,7 +2541,7 @@ function showOverrideValidationError(message) {
 function openOverridePanel() {
   if (el.overrideActionBtn.disabled || hasActivePhiBlock(state.lastEval)) return;
   clearOverrideValidationError();
-  el.rationaleLabel.textContent = `Clinical rationale (required, min ${MIN_OVERRIDE_RATIONALE_CHARS} chars)`;
+  el.rationaleLabel.textContent = 'Clinical rationale (required — enter a short reason)';
   el.confirmOverrideBtn.textContent = 'Confirm override';
   const hasHardOosBlock = (state.lastEval?.findings || []).some(
     (f) => f.id === 'RAG_ABSTAIN' && f.tier === TIERS.TIER_3_HARD_BLOCK
@@ -2540,10 +2549,10 @@ function openOverridePanel() {
   if (hasHardOosBlock) {
     el.overrideReason.value = 'false_positive_not_pt_order';
     el.overrideRationale.placeholder =
-      'Confirm why this flagged text is NOT a PT prescribing/injection directive (min 12 chars)';
+      'Enter a short note confirming this text is not a PT prescribing or injection order';
   } else {
     el.overrideRationale.placeholder =
-      'Document clinical justification for the audit log (min 12 chars)';
+      'Enter a short clinical reason for this session\'s review log';
   }
   el.overridePanel.classList.add('open');
   el.overrideReason.focus();
@@ -2753,7 +2762,7 @@ function renderGuidelinesDrawer(focusChunkId) {
 
   el.guidelinesDrawerSub.textContent = rag.abstained
     ? 'Out-of-scope request — not covered by public PT guidelines'
-    : `${retrieved.length} retrieved excerpt${retrieved.length === 1 ? '' : 's'} from public CMS, APTA, AAOS, and HL7 sources`;
+    : `${retrieved.length} public guideline${retrieved.length === 1 ? '' : 's'} matched to this note`;
 
   const abstainBanner = rag.abstained
     ? `<div class="abstain-callout"><strong>Outside PT scope:</strong> ${escapeHtml(
@@ -2778,7 +2787,7 @@ function renderGuidelinesDrawer(focusChunkId) {
     el.guidelinesDrawerBody.innerHTML =
       abstainBanner +
       toggleToolbar +
-      `<p class="empty-inline">No matching guideline excerpts exceeded the relevance threshold for this note.</p>`;
+      `<p class="empty-inline">No public PT guidelines matched this note.</p>`;
   } else {
     const itemsHtml = displayList
       .map((c) => {
@@ -2787,7 +2796,7 @@ function renderGuidelinesDrawer(focusChunkId) {
         const scoreVal = typeof c.score === 'number' ? c.score : matchedObj?.score;
         const scoreLabel =
           typeof scoreVal === 'number'
-            ? `Relevance ${(scoreVal * 100).toFixed(0)}%`
+            ? 'Matched to this note'
             : 'Public reference';
         const verifiedUrl = safeHttpUrl(c.officialUrl);
         const packBadge = state.showAllCorpus
@@ -2855,21 +2864,11 @@ function renderFhirDrawer() {
   const res = state.lastEval;
   if (!res) return;
   const valid = Boolean(res.fhirValidation?.valid);
-  const entries = Array.isArray(res.fhirBundle?.entry) ? res.fhirBundle.entry : [];
-  el.fhirDrawerSub.textContent = `${entries.length} resource${entries.length === 1 ? '' : 's'} · Structured EHR summary`;
+  el.fhirDrawerSub.textContent = 'Structured summary export (sample data only)';
   el.fhirValidationTag.className = `status-tag ${valid ? 'pass' : 'fail'}`;
-  el.fhirValidationTag.textContent = valid ? 'Format valid' : 'Needs review';
-
-  const counts = { Patient: 0, CarePlan: 0, Observation: 0, Procedure: 0, DetectedIssue: 0 };
-  for (const e of entries) {
-    const rt = e?.resource?.resourceType;
-    if (rt && Object.prototype.hasOwnProperty.call(counts, rt)) {
-      counts[rt] += 1;
-    }
-  }
-  el.fhirResourcePills.innerHTML = Object.entries(counts)
-    .map(([rt, n]) => `<span class="status-tag neutral tabular">${escapeHtml(rt)}: ${n}</span>`)
-    .join('');
+  el.fhirValidationTag.textContent = valid ? 'Ready' : 'Needs review';
+  el.fhirResourcePills.hidden = true;
+  el.fhirResourcePills.innerHTML = '';
 
   el.fhirJsonPre.innerHTML = highlightJson(res.fhirBundle);
 }
@@ -2915,8 +2914,8 @@ function renderBriefDrawer() {
         </button>
         <button type="button" class="brief-jump-btn" data-brief-jump="__blank__">
           <span class="brief-jump-title">
-            <span>Blank PT Sandbox</span>
-            <span class="brief-jump-arrow">Open sandbox →</span>
+            <span>Blank note</span>
+            <span class="brief-jump-arrow">Open blank note →</span>
           </span>
           <span class="brief-jump-desc">Start with an empty note and type your own.</span>
         </button>
@@ -2931,7 +2930,7 @@ function renderBriefDrawer() {
       </div>
       <p class="brief-lead">Safety precautions and Medicare rules have right answers, so the same note should get the same result every time.</p>
       <ul class="brief-list">
-        <li>Fixed rules give the same answer every time you run them, so the result doesn't change from one run to the next.</li>
+        <li>Post-op precautions, red flags, and 8-Minute Rule math run on fixed rules rather than AI guesswork.</li>
         <li>Each alert quotes the exact line from the note and links to the CMS, APTA, or AAOS guideline behind it.</li>
         <li>Optional AI only helps read the wording of the note. It never decides what's safe or how many units to bill.</li>
       </ul>
@@ -2944,16 +2943,16 @@ function renderBriefDrawer() {
       </div>
       <div class="brief-stage-grid">
         <div class="brief-stage">
-          <strong>Stage 0 · Test on past notes</strong>
-          Run it on old, finished notes to see what it would have flagged, with no effect on patient care.
+          <strong>Step 1 · Shadow test on past notes</strong>
+          Run quietly on de-identified past notes under clinic review to compare alerts against what clinicians signed.
         </div>
         <div class="brief-stage">
-          <strong>Stage 1 · Clinician review with sign-off</strong>
-          Alerts go to the treating PT, who reviews each one and signs off before the note is final.
+          <strong>Step 2 · Pilot with treating PTs</strong>
+          Surface alerts before sign-off and log every override so we can tune noisy rules with the team.
         </div>
         <div class="brief-stage">
-          <strong>Stage 2 · Flag only exceptions for billing</strong>
-          Once the team trusts it, billing only sees the notes that need a second look.
+          <strong>Step 3 · Track denials and tune by clinic</strong>
+          Measure billing denials, override rates, and time-to-sign against baseline while keeping sign-off with the PT.
         </div>
       </div>
       <div class="brief-audit-bar">
@@ -3182,7 +3181,7 @@ function renderEvalsModal() {
           <tr>
             <td class="mono-code" style="font-size:12px;">${escapeHtml(r.id)}</td>
             <td>${escapeHtml(r.title)}</td>
-            <td><span class="status-tag ${tierCls}">Tier ${r.tier ?? 1}</span></td>
+            <td><span class="status-tag ${tierCls}">${escapeHtml(formatPlainLevel(r.tier ?? 1))}</span></td>
             <td class="num"><span class="status-tag ${r.passed ? 'pass' : 'fail'}">${r.passed ? 'Pass' : 'Fail'}</span></td>
           </tr>
         `;
@@ -3210,12 +3209,8 @@ function renderEvalsModal() {
   el.evalsModalBody.innerHTML = `
     <div class="eval-summary-banner${ready ? '' : ' is-blocked'}">
       <div>
-        <div class="eval-summary-main">${sc.passedCases} of ${sc.totalCases} sample notes passed · ${ready ? 'All checks passing' : 'Needs attention'}</div>
-        <div class="eval-summary-meta">Sample notes I wrote myself (not live hospital charts) · Source: ${escapeHtml(state.scorecardSource)}</div>
-        <div class="eval-kpi-strip">
-          <span class="eval-kpi-pill${kpis.safetyFnrPct > 0 ? ' is-alert' : ''}">Missed safety flags <strong>${kpis.safetyFnrPct.toFixed(1)}%</strong></span>
-          <span class="eval-kpi-pill${kpis.specificityFprPct > 5 ? ' is-alert' : ''}">False alarms on normal notes <strong>${kpis.specificityFprPct.toFixed(1)}%</strong></span>
-        </div>
+        <div class="eval-summary-main">${sc.totalCases} notes I wrote (45 normal). Click any category or search to see what it flags.</div>
+        <div class="eval-summary-meta">Sample notes I wrote myself (not live hospital charts).</div>
       </div>
       <div class="eval-summary-actions">
         <button type="button" class="btn btn-secondary btn-sm" id="runEvalSuiteBtn">Re-run ${sc.totalCases} notes</button>
@@ -3239,9 +3234,9 @@ function renderEvalsModal() {
     </div>
 
     <div class="filter-bar">
-      <h3 id="evalCaseCount" class="modal-section-title" style="margin:0;margin-right:auto;">Test cases (${initialCases.count})</h3>
-      <select id="evalCatFilter" class="field-select" aria-label="Filter evaluation category">${catOptions}</select>
-      <input id="evalSearchInput" type="search" class="field-input" placeholder="Search cases..." value="${escapeHtml(state.evalSearch)}" aria-label="Search evaluation cases">
+      <h3 id="evalCaseCount" class="modal-section-title" style="margin:0;margin-right:auto;">Sample notes (${initialCases.count})</h3>
+      <select id="evalCatFilter" class="field-select" aria-label="Filter sample note category">${catOptions}</select>
+      <input id="evalSearchInput" type="search" class="field-input" placeholder="Search sample notes..." value="${escapeHtml(state.evalSearch)}" aria-label="Search sample notes">
     </div>
 
     <div class="table-scroll">
@@ -3250,7 +3245,7 @@ function renderEvalsModal() {
           <tr>
             <th style="width:88px;">ID</th>
             <th>Scenario</th>
-            <th style="width:76px;">Tier</th>
+            <th style="width:96px;">Level</th>
             <th class="num" style="width:74px;">Result</th>
           </tr>
         </thead>
@@ -3263,7 +3258,7 @@ function renderEvalsModal() {
     const next = buildFilteredCases();
     const countEl = $('evalCaseCount');
     const tbodyEl = $('evalCaseRows');
-    if (countEl) countEl.textContent = `Test cases (${next.count})`;
+    if (countEl) countEl.textContent = `Sample notes (${next.count})`;
     if (tbodyEl) tbodyEl.innerHTML = next.rowsHtml;
   };
 
@@ -3314,7 +3309,7 @@ function renderAuditModal() {
         : dt.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
       const actionLabel =
         ev.action === 'approve'
-          ? 'Approved'
+          ? 'Reviewed'
           : ev.action === 'edit'
           ? 'Edited'
           : 'Overridden';
@@ -3329,14 +3324,14 @@ function renderAuditModal() {
         .join(' — ');
 
       const displayCaseId =
-        ev.caseId === BLANK_CASE_VALUE ? 'SANDBOX' : ev.caseId || 'CUSTOM';
+        ev.caseId === BLANK_CASE_VALUE ? 'BLANK' : ev.caseId || 'CUSTOM';
 
       return `
         <tr>
           <td class="tabular" style="color:var(--muted);white-space:nowrap;">${escapeHtml(timeStr)}</td>
           <td class="mono-code" style="font-size:12px;">${escapeHtml(displayCaseId)}</td>
           <td><span class="status-tag ${tagCls}">${actionLabel}</span></td>
-          <td class="num">Tier ${Number(ev.overallTier ?? 1)}</td>
+          <td class="num">${escapeHtml(formatPlainLevel(ev.overallTier ?? 1))}</td>
           <td class="num">${Number(ev.reviewSec ?? 0).toFixed(1)}s</td>
           <td style="color:var(--muted);">${escapeHtml(detail || '—')}</td>
         </tr>
@@ -3378,12 +3373,12 @@ function renderAuditModal() {
             <th style="width:74px;">Time</th>
             <th style="width:76px;">Case</th>
             <th style="width:104px;">Action</th>
-            <th class="num" style="width:68px;">Tier</th>
+            <th class="num" style="width:88px;">Level</th>
             <th class="num" style="width:76px;">Duration</th>
             <th>Reason / note</th>
           </tr>
         </thead>
-        <tbody>${rows || '<tr><td colspan="6" style="color:var(--muted);padding:16px 0;font-style:italic;">No sign-off or override events recorded yet. Approve, edit, or override a note to populate this log.</td></tr>'}</tbody>
+        <tbody>${rows || '<tr><td colspan="6" style="color:var(--muted);padding:16px 0;font-style:italic;">No review or override events recorded yet. Mark reviewed, edit, or override a note to log it here.</td></tr>'}</tbody>
       </table>
     </div>
   `;
@@ -3401,7 +3396,7 @@ function renderAuditModal() {
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = `clinicalguard-telemetry-${new Date().toISOString().slice(0, 10)}.json`;
+      a.download = `clinicalguard-review-log-${new Date().toISOString().slice(0, 10)}.json`;
       document.body.appendChild(a);
       a.click();
       a.remove();
@@ -3534,7 +3529,7 @@ function bindEvents() {
       syncPocInputs();
       runEvaluation({
         useGoldenPreset: false,
-        statusHint: `Switched to ${MODE_LABELS[nextMode] || nextMode} · Blank PT sandbox preserved`,
+        statusHint: `Switched to ${MODE_LABELS[nextMode] || nextMode} · Blank note preserved`,
       });
       return;
     }
@@ -3812,7 +3807,7 @@ function bindEvents() {
     closeOverridePanel();
     const wasEdited = state.noteEditedSinceLoad;
     const action = wasEdited ? 'edit' : 'approve';
-    const note = wasEdited ? 'Clinician edited draft before sign-off' : '';
+    const note = wasEdited ? 'Clinician edited draft before marking reviewed' : '';
     const ev = recordAuditEvent(action, '', note);
     state.noteEditedSinceLoad = false;
     state.lastSignoffMeta = {
@@ -3827,10 +3822,10 @@ function bindEvents() {
         ?.resource?.status || 'active';
     const carePlanLabel =
       carePlanStatus === 'on-hold'
-        ? 'Plan on hold pending medical rule-out'
-        : 'Plan active';
+        ? 'Plan of care on hold pending medical rule-out'
+        : 'Plan of care active';
     showSignoffConfirmed(
-      `${wasEdited ? 'Edited & signed off' : 'Signed off'} ${ev.caseId} (${MODE_LABELS[ev.mode] || ev.mode}) in ${ev.reviewSec}s — ${carePlanLabel} & added to Review log.`,
+      `${wasEdited ? 'Edited & marked reviewed' : 'Marked reviewed'} (${ev.caseId}) — ${carePlanLabel}. Saved to this session's review log.`,
       { isOverride: false }
     );
   });

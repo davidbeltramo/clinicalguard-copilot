@@ -1351,7 +1351,7 @@ export function detectClinicalRedFlags(
         escalationDocumented: true,
         holdCarePlan: true,
         title: 'Suspected DVT / VTE Escalation Documented — Confirm Hold & Follow-Up',
-        detail: `Documentation Review Confirmation — VTE/DVT indicator documented ("${primary.span}") with lower-extremity therapy held and surgeon/physician/ED escalation recorded. Per APTA VTE CPG 2022 (Hillegass et al., PTJ 2022), confirm escalation details and follow-up plan before signing; the FHIR CarePlan remains on-hold pending duplex ultrasonography and medical clearance.`,
+        detail: `Documentation Review Confirmation — VTE/DVT indicator documented ("${primary.span}") with lower-extremity therapy held and surgeon/physician/ED escalation recorded. Per APTA VTE CPG 2022 (Hillegass et al., PTJ 2022), confirm escalation details and follow-up plan before marking reviewed; the plan of care stays on hold pending duplex ultrasonography and medical clearance.`,
         citationIds: ['APTA-VTE-2022'],
         sourceSpan: primary.span,
       });
@@ -1364,7 +1364,7 @@ export function detectClinicalRedFlags(
       const gapNote = dvtState.unsafeSpan
         ? ` Unsafe lower-extremity intervention or calf modality documented ("${dvtState.unsafeSpan}") — remove/hold before sign-off.`
         : missingParts.length > 0
-          ? ` Document ${missingParts.join(' and ')} to confirm and sign with the CarePlan held.`
+          ? ` Document ${missingParts.join(' and ')} to confirm with the plan of care on hold.`
           : '';
       alerts.push({
         id: 'DVT_RED_FLAG',

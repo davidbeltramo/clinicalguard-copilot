@@ -839,9 +839,9 @@ const PRECAUTION_PACKS = Object.freeze([
     check: (clauses, pocSide, extraction) => findPosteriorThaViolation(clauses, pocSide, extraction),
     detail: (span) => {
       const cleanSpan = String(span ?? '').replace(/\b(\d+)\s*deg(?:rees?)?\b/gi, '$1°');
-      const stretchMatch = cleanSpan.match(/^hip flexion stretch(?:ing)?\s+to\s+(\d+°)$/i);
-      if (stretchMatch) {
-        return `Planned ${stretchMatch[1]} hip flexion stretch breaks posterior hip precautions (no flexion past 90° until the surgeon clears it).`;
+      const flexMatch = cleanSpan.match(/^(?:seated\s+)?hip flexion(?:\s+stretch(?:ing)?)?\s+to\s+(\d+°)$/i);
+      if (flexMatch) {
+        return `Planned ${flexMatch[1]} hip flexion breaks posterior hip precautions (no flexion past 90° until the surgeon clears it).`;
       }
       if (/\bflex/i.test(cleanSpan)) {
         return `Documented "${cleanSpan}" breaks posterior hip precautions (no flexion past 90° until the surgeon clears it).`;

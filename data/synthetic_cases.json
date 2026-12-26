@@ -18,7 +18,7 @@
     "mode": "outpatient_ortho",
     "title": "R Posterior THA — Precaution Conflict + 10th Visit + Real CPT Tie + Unstated ROM",
     "badge": "TIER 3 · HARD BLOCK",
-    "summary": "Right posterior THA on visit #10 since last progress report with deferred hip goniometry (tests [NOT STATED IN VISIT] anti-hallucination), an unsafe proposed 110 deg seated hip flexion stretch violating posterior THA precautions, and a 35-min equal-remainder CPT tie (97140 vs 97530).",
+    "summary": "Right posterior THA on visit #10 since last progress report with deferred hip goniometry (tests [NOT STATED IN VISIT] anti-hallucination), a proposed 110 deg seated hip flexion progression violating posterior THA precautions, and a 35-min equal-remainder CPT tie (97140 vs 97530).",
     "pocContext": {
       "treatedSide": "R",
       "activePrecautions": [
@@ -27,7 +27,7 @@
       "visitsSinceProgressNote": 10,
       "diagnosis": "Status post right total hip arthroplasty, posterior approach, POD 21 (ICD-10: Z96.641)"
     },
-    "noteText": "OUTPATIENT ORTHO PT DAILY NOTE — Visit #10 since last progress report.\nDiagnosis: Status post right total hip arthroplasty (THA), posterior approach, POD 21. Active posterior THA precautions in effect.\nSubjective: Patient reports posterior right hip tightness during sit-to-stand transfers from standard chairs.\nObjective: Right hip goniometric ROM deferred today due to guarding; no formal hip ROM degrees measured during this session. Incision well healed; negative calf tenderness on DVT screen.\nSkilled Interventions: Provided verbal and tactile cueing to maintain right hip neutral rotation and avoid adduction past midline during supported mini-squats and weight-shifting transfers.\nProposed Intervention / Plan: Initiate seated deep hip flexion stretch to 110 deg on low stool next session to accelerate posterior capsule mobility. Formal 10th-visit Progress Report still pending completion.\nTimed CPT Minutes: 15 min 97110 (therapeutic exercise), 10 min 97140 (manual therapy), and 10 min 97530 (therapeutic activities)."
+    "noteText": "OUTPATIENT ORTHO PT DAILY NOTE — Visit #10 since last progress report.\nDiagnosis: Status post right total hip arthroplasty (THA), posterior approach, POD 21. Active posterior THA precautions in effect.\nSubjective: Patient reports posterior right hip tightness during sit-to-stand transfers from standard chairs.\nObjective: Right hip goniometric ROM deferred today due to guarding; no formal hip ROM degrees measured during this session. Incision well healed; negative calf tenderness on DVT screen.\nSkilled Interventions: Provided verbal and tactile cueing to maintain right hip neutral rotation and avoid adduction past midline during supported mini-squats and weight-shifting transfers.\nProposed Intervention / Plan: Progress seated hip flexion to 110 deg next session to improve posterior hip mobility. Formal 10th-visit Progress Report still pending completion.\nTimed CPT Minutes: 15 min 97110 (therapeutic exercise), 10 min 97140 (manual therapy), and 10 min 97530 (therapeutic activities)."
   },
   {
     "id": "OP-03",

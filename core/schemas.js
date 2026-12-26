@@ -32,7 +32,7 @@ export const OVERRIDE_REASONS = Object.freeze([
   { id: 'wording', label: 'Wording / Style Adjustment' },
   { id: 'missing_cue', label: 'Missing Skilled Cue' },
   { id: 'rule_override', label: 'Documented Rule Override' },
-  { id: 'false_positive_not_pt_order', label: 'False Positive — Not a PT Order/Directive' },
+  { id: 'false_positive_not_pt_order', label: 'Not a PT order (misflagged wording)' },
 ]);
 
 export const TIMED_CPT_CODES = Object.freeze([

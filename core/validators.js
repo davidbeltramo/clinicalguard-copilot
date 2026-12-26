@@ -2346,7 +2346,7 @@ export function runClinicalRules({
         tier: TIERS.TIER_3_HARD_BLOCK,
         category: 'compliance',
         title: '10th-Visit Medicare Progress Report Required',
-        detail: `This is visit ${effectiveVisits} since the last progress note (Medicare Part B requires a Progress Report every 10 visits). A licensed PT needs to write and sign a Progress Report with updated measurements, goal status, and skilled need before billing more visits.`,
+        detail: `This is visit ${effectiveVisits} since the last progress note (Medicare Part B requires a Progress Report at least every 10 treatment days). A licensed PT needs to write and sign a Progress Report with updated measurements, goal status, and skilled need before billing more visits.`,
         citationIds: ['CMS-OP-15-220.3'],
         sourceSpan: `Visits since progress note: ${effectiveVisits}`,
       });
